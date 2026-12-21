@@ -45,9 +45,10 @@ def _secondary_category_allowed(env_name: str, event: Event) -> bool:
             Evento normalizado cuya ``category`` se va a comprobar.
 
     Compatibilidad:
-        Si la variable NO existe en el entorno se devuelve ``True`` y se
+        Si la variable NO existe, se devuelve ``True`` para categorías históricas y se
         conserva exactamente el comportamiento anterior a v7.0.50. Esto es
-        deliberado para que desplegar la nueva versión no cambie ninguna salida.
+        deliberado para conservar las salidas existentes. La nueva categoría
+        traffic_restriction exige autorización explícita.
 
         Si la variable existe pero está vacía, no se autoriza ninguna categoría
         para ese transporte. De este modo el ControlPanel puede representar una
@@ -59,7 +60,7 @@ def _secondary_category_allowed(env_name: str, event: Event) -> bool:
     """
     raw = os.environ.get(env_name)
     if raw is None:
-        return True
+        return str(event.category or "").strip().lower() != "traffic_restriction"
     allowed = {
         item.strip().lower()
         for item in str(raw).split(",")
