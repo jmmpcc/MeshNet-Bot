@@ -191,11 +191,18 @@ Nunca ejecute Docker y systemd para el mismo scheduler simultáneamente.
 
 ## Conectividad de Emergencias con broker y APRS en Docker (v7.0.60+)
 
-En el perfil Docker, `emergencias-check` tiene su propio namespace de red.
-Por tanto, `127.0.0.1` dentro de ese contenedor **no** apunta al broker ni
-al gateway APRS. El archivo `docker-compose.rpi.yml` configura únicamente en
-ese servicio `BROKER_CTRL_HOST=broker` (TCP, puerto 8766) y
-`APRS_CTRL_HOST=broker` (UDP, puerto 9464).
+Los cinco servicios opcionales (farmacias, farmacias-check, farmacias-daily,
+emergencias y emergencias-check) tienen su propio namespace de red;
+127.0.0.1 dentro de ellos no apunta al gateway compartido con broker.
+
+```yaml
+APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
+```
+
+El destino predeterminado es broker (UDP 9464). Personalícelo mediante
+`APPS_APRS_CTRL_HOST` en el .env general, solo si la topología lo requiere.
+El comprobador de Emergencias conserva además `BROKER_CTRL_HOST=broker`
+(TCP 8766).
 
 El comando de comprobación respeta `BROKER_CTRL_HOST` cuando está presente,
 incluso cuando `bot_data/emergencias_guardia/config.json` contiene
@@ -213,12 +220,14 @@ Comprobación segura de lectura (sin emisiones APRS):
 
 ```bash
 docker exec -i meshnet-emergencias-check python - <<'PY'
-import json, socket
+import json, os, socket
+host = os.environ.get("APRS_CTRL_HOST", "broker")
+port = int(os.environ.get("APRS_CTRL_PORT", "9464"))
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
     client.settimeout(5)
-    client.sendto(json.dumps({"mode": "aprs_status"}).encode(), ("broker", 9464))
+    client.sendto(json.dumps({"mode": "aprs_status"}).encode(), (host, port))
     response, _ = client.recvfrom(4096)
-    print(json.loads(response.decode()))
+    print({"ok": json.loads(response.decode()).get("ok")})
 PY
 ```
 
