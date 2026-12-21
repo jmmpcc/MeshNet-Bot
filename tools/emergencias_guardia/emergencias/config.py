@@ -144,12 +144,12 @@ def atomic_write_json(path: Path, data: Any) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        # current.json y state.json se leen desde servicios del host que
-        # pertenecen al grupo del directorio compartido (Control Panel y mapa).
+        # current.json, state.json y config.json se leen desde servicios del
+        # host autorizados mediante el grupo del directorio compartido.
         # mkstemp crea ficheros 0600; ajustar ANTES de os.replace garantiza
-        # permisos persistentes en todas las escrituras atomicas. config.json
-        # y los demas ficheros permanecen privados (0600).
-        if path.parent == DATA_DIR and path.name in {"current.json", "state.json"}:
+        # permisos persistentes en cada escritura atomica, desde Docker o host.
+        # Los demas ficheros permanecen privados (0600).
+        if path.parent == DATA_DIR and path.name in {"current.json", "state.json", "config.json"}:
             directory_gid = path.parent.stat().st_gid
             if os.stat(temp_name).st_gid != directory_gid:
                 os.chown(temp_name, -1, directory_gid)
