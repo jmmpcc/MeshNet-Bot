@@ -164,6 +164,45 @@ class DatexDeliveryTests(unittest.TestCase):
         self.assertEqual(self.run_check()["sent"], 3)
         self.assertEqual(self.run_check()["sent"], 0)
 
+    def test_migration_legacy_terminal_pending(self):
+        """Cinco FIN históricos sobreviven a la activación y a su ventana."""
+        self.cfg["notifications"]["incremental"]["datex_grouping_enabled"] = False
+        for event in self.events:
+            event.metadata = {}
+        self.assertEqual(self.run_check()["sent"], 5)
+        self.cfg["notifications"]["incremental"]["batch_window_seconds"] = dict.fromkeys(
+            self.cfg["notifications"]["routes"], 1800)
+        for event in self.events:
+            event.status = "resolved"
+            event.raw_hash = event.content_hash()
+        self.assertEqual(self.run_check()["pending"], 5)
+        self.send.reset_mock()
+        self.cfg["notifications"]["incremental"]["datex_grouping_enabled"] = True
+        self.assertEqual(self.run_check()["pending"], 5)
+        self.send.assert_not_called()
+        self.assertEqual(self.run_check()["pending"], 5)
+        self.assertEqual(self.run_check()["sent"], 5)
+        self.assertEqual(self.run_check()["pending"], 0)
+        self.assertEqual(self.send.call_count, 5)
+        self.assertTrue(all("FINALIZADA" in c.args[2] for c in self.send.call_args_list))
+
+    def test_migration_metadata_without_replay(self):
+        """La primera recogida enriquecida no repite entregas históricas."""
+        self.cfg["notifications"]["incremental"]["datex_grouping_enabled"] = False
+        historical = copy.deepcopy(self.events)
+        for event in historical:
+            event.metadata = {}
+        self.assertEqual(self.run_check(historical)["sent"], 5)
+        self.send.reset_mock()
+        self.cfg["notifications"]["incremental"]["datex_grouping_enabled"] = True
+        self.assertEqual(self.run_check()["sent"], 0)
+        state = storage.load_state()["notifications"]["datex_grouping_active"]
+        self.assertEqual(len(state["observed"]), 2)
+        self.assertEqual(len(state["delivered"]), 2)
+        self.assertFalse(state["pending"])
+        self.assertEqual(self.run_check()["sent"], 0)
+        self.send.assert_not_called()
+
     def test_unknown_speed_no_translation(self):
         event = next(e for e in self.events if "temporarySpeedLimit" in e.metadata["datex_restrictions"])
         event.metadata["datex_restrictions"]["temporarySpeedLimit"] = ["1.0"]
