@@ -9,8 +9,8 @@ Diseño de compatibilidad:
 
 * La matriz Baja/Media/Alta/Crítica continúa siendo gestionada por el endpoint
   histórico y por la CLI de Emergencias, sin modificar su formato.
-* Las nuevas listas se almacenan en ``tools/emergencias_guardia/.env`` mediante
-  el helper atómico existente ``update_env_values``.
+* Las listas se guardan en notifications.secondary_transports del config.json
+  efectivo, con prioridad sobre las variables históricas del entorno.
 * Si las variables nuevas no existen, se considera que todas las categorías
   están autorizadas, reproduciendo el comportamiento anterior a v7.0.50.
 * El dispatcher mantiene además sus interruptores generales y ``MIN_LEVEL``;
@@ -57,7 +57,7 @@ def _normalise_category_list(values: list[str]) -> list[str]:
 
     La validación estricta de valores no permitidos se realiza antes de llamar a
     esta función. Aquí únicamente se eliminan duplicados y se ordena el resultado
-    que se escribirá en el ``.env``.
+    que se guardará en la configuración persistente.
     """
     return sorted({str(value).strip().lower() for value in values if str(value).strip()})
 
@@ -294,7 +294,7 @@ def apply_aprs_category_matrix(app: FastAPI) -> FastAPI:
                 _persistent_aprs_matrix(normalised_secondary)
             except (OSError, HTTPException) as exc:
                 # La matriz Mesh ya fue guardada por el endpoint histórico. Si
-                # el .env falla, intentamos restaurar inmediatamente sus reglas
+                # la persistencia APRS falla, intentamos restaurar sus reglas
                 # anteriores para evitar una configuración a medias.
                 rollback_error = ""
                 if previous_rules is not None:
