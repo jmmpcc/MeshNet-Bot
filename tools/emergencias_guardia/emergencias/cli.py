@@ -128,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             report["notifications"] = process_incremental(
                 list_events(config, {"include_resolved": True}),
                 config,
+                datex_source_ok=report["fetch"]["sources"].get("dgt_datex", {}).get("ok") is True,
             )
         print_json(report)
         if args.source and args.source not in config.get("sources", {}):
