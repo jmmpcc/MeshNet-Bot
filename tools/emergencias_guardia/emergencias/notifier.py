@@ -30,7 +30,6 @@ WEATHER_CATEGORIES = {
 }
 SERVICE_CATEGORIES = {
     "traffic_collision", "road_closed", "lane_closed", "traffic_obstruction",
-    "traffic_restriction",
     "power_outage", "water_outage", "gas_outage", "other",
 }
 SERIOUS_CATEGORIES = {
@@ -81,10 +80,6 @@ def route_event(event: Event, config: dict[str, Any]) -> str | None:
     propagation = notifications.get("propagation_filter", {})
     rules = propagation.get("rules")
     matrix_enabled = isinstance(rules, dict)
-    # No heredar autorización implícita de configuraciones sin categorías.
-    if event.category == "traffic_restriction" and not matrix_enabled:
-        if event.category not in (propagation.get("categories") or []):
-            return None
     if matrix_enabled:
         if event.category not in set(rules.get(event.severity, [])):
             return None
