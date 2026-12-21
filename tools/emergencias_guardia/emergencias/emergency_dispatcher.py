@@ -30,42 +30,111 @@ def _allowed_sources() -> set[str]:
     }
 
 
-def _secondary_category_allowed(env_name: str, event: Event) -> bool:
-    """Comprueba la autorización opcional de categoría para una salida secundaria.
-
-    Cómo se llama:
-        ``_secondary_category_allowed("EMERGENCIAS_APRS_RF_CATEGORIES", event)``
-        ``_secondary_category_allowed("EMERGENCIAS_APRSIS_CATEGORIES", event)``
-
-    Parámetros:
-        env_name:
-            Nombre de la variable de entorno que contiene categorías separadas
-            por comas.
-        event:
-            Evento normalizado cuya ``category`` se va a comprobar.
-
-    Compatibilidad:
-        Si la variable NO existe en el entorno se devuelve ``True`` y se
-        conserva exactamente el comportamiento anterior a v7.0.50. Esto es
-        deliberado para que desplegar la nueva versión no cambie ninguna salida.
-
-        Si la variable existe pero está vacía, no se autoriza ninguna categoría
-        para ese transporte. De este modo el ControlPanel puede representar una
-        columna APRS completamente desmarcada sin recurrir a valores especiales.
-
-    Esta función únicamente añade una autorización por categoría. Nunca sustituye
-    ni rebaja los interruptores generales, los ``MIN_LEVEL``, la deduplicación o
-    cualquier comprobación posterior del gateway APRS.
+def _secondary_category_values(
+    env_name: str,
+    config: dict | None = None,
+) -> set[str] | None:
     """
+    Resuelve una columna APRS.
+
+    Prioridad: Control Panel > variable de entorno.
+    None representa ausencia de autorizacion explicita.
+    Una lista vacia bloquea el transporte.
+    """
+
+    transport = {
+        "EMERGENCIAS_APRSIS_CATEGORIES": "aprsis",
+        "EMERGENCIAS_APRS_RF_CATEGORIES": "aprs_rf",
+    }[env_name]
+
+    if config is not None:
+        notifications = config.get("notifications", {})
+
+        if not isinstance(notifications, dict):
+            return set()
+
+        if "secondary_transports" in notifications:
+            matrix = notifications["secondary_transports"]
+
+            if not isinstance(matrix, dict):
+                return set()
+
+            values = matrix.get(transport)
+
+            if not isinstance(values, list):
+                return set()
+
+            if not all(isinstance(x, str) for x in values):
+                return set()
+
+            return {
+                value.strip().lower()
+                for value in values if value.strip()
+            }
+
     raw = os.environ.get(env_name)
+
     if raw is None:
-        return True
-    allowed = {
-        item.strip().lower()
-        for item in str(raw).split(",")
-        if item.strip()
+        return None
+
+    return {
+        value.strip().lower()
+        for value in raw.split(",")
+        if value.strip()
     }
-    return str(event.category or "").strip().lower() in allowed
+
+
+def _secondary_category_allowed(
+    env_name: str,
+    event: Event,
+    config: dict | None = None,
+) -> bool:
+    """Comprueba la categoria con prioridad del Control Panel."""
+
+    allowed = _secondary_category_values(env_name, config)
+
+    if allowed is None:
+        return True
+
+    return (
+        str(event.category or "").strip().lower()
+        in allowed
+    )
+
+
+def secondary_outputs_allowed(
+    route: str,
+    event: Event,
+    config: dict | None = None,
+) -> bool:
+    """
+    Autoriza evaluar salidas secundarias de la ruta.
+
+    EMERG conserva su funcionamiento historico.
+    METEO y SERV requieren autorizacion explicita.
+    No modifica las decisiones de propagacion Mesh.
+    """
+
+    if route == "emergencias":
+        return True
+
+    if route not in {"meteo", "servicios"}:
+        return False
+
+    category = str(event.category or "").strip().lower()
+
+    for env_name in (
+        "EMERGENCIAS_APRS_RF_CATEGORIES",
+        "EMERGENCIAS_APRSIS_CATEGORIES",
+    ):
+        allowed = _secondary_category_values(
+            env_name, config
+        )
+
+        if allowed is not None and category in allowed:
+            return True
+
+    return False
 
 
 @dataclass(slots=True)
@@ -110,7 +179,7 @@ def _aprs_rf_enabled() -> bool:
     )
 
 
-def _send_aprs_rf(event: Event, message: str) -> dict[str, Any]:
+def _send_aprs_rf(event: Event, message: str, config: dict | None = None) -> dict[str, Any]:
     """Solicita APRS RF reutilizando el troceado real del gateway.
 
     Flujo de llamada:
@@ -139,7 +208,7 @@ def _send_aprs_rf(event: Event, message: str) -> dict[str, Any]:
     if not _aprs_rf_enabled():
         return {"ok": True, "sent": False, "reason": "disabled"}
 
-    if not _secondary_category_allowed("EMERGENCIAS_APRS_RF_CATEGORIES", event):
+    if not _secondary_category_allowed("EMERGENCIAS_APRS_RF_CATEGORIES", event, config):
         return {"ok": True, "sent": False, "reason": "category_not_allowed"}
 
     minimum = str(os.getenv("EMERGENCIAS_APRS_RF_MIN_LEVEL", "high") or "high").strip().lower()
@@ -323,7 +392,7 @@ def _voice_result(event: Event, message: str) -> dict[str, Any]:
     }
 
 
-def _send_aprsis_bulletin(event: Event, message: str) -> dict[str, Any]:
+def _send_aprsis_bulletin(event: Event, message: str, config: dict | None = None) -> dict[str, Any]:
     """Solicita al gateway APRS activo un boletín público APRS-IS.
 
     APRS-IS conserva deliberadamente el límite de 67 caracteres del cuerpo de
@@ -334,7 +403,7 @@ def _send_aprsis_bulletin(event: Event, message: str) -> dict[str, Any]:
     if not _aprsis_bulletin_enabled():
         return {"ok": True, "sent": False, "reason": "disabled"}
 
-    if not _secondary_category_allowed("EMERGENCIAS_APRSIS_CATEGORIES", event):
+    if not _secondary_category_allowed("EMERGENCIAS_APRSIS_CATEGORIES", event, config):
         return {"ok": True, "sent": False, "reason": "category_not_allowed"}
 
     minimum = str(
@@ -373,6 +442,9 @@ def dispatch_secondary_outputs(
     event: Event,
     message: str,
     operation_id: str | None = None,
+    *,
+    route: str = "emergencias",
+    config: dict | None = None,
 ) -> dict[str, Any]:
     """Distribuye una emergencia por las salidas secundarias configuradas.
 
@@ -382,20 +454,60 @@ def dispatch_secondary_outputs(
 
     ``operation_id`` es opcional y solo enlaza observabilidad. Si se omite se
     crea uno nuevo; no interviene en deduplicación, MIN_INTERVAL ni transporte.
+
+    route identifica la clasificación lógica del evento. Fuera de EMERG
+    cada transporte APRS requiere su propia autorización explícita.
+    La voz RF conserva exclusivamente su recorrido histórico EMERG.
     """
     op_id = operation_id or new_operation_id("emergencias")
+
+    def authorized(env_name):
+        return (
+            route == "emergencias"
+            or (
+                route in {"meteo", "servicios"}
+                and _secondary_category_values(
+                    env_name, config
+                ) is not None
+            )
+        )
+
+    def skipped():
+        return {
+            "ok": True,
+            "sent": False,
+            "reason": "route_not_authorized",
+        }
+
     try:
-        aprs_rf = _send_aprs_rf(event, message)
-    except Exception as exc:  # noqa: BLE001 - aislamiento deliberado de salida secundaria
+        if authorized("EMERGENCIAS_APRS_RF_CATEGORIES"):
+            aprs_rf = (
+                _send_aprs_rf(event, message)
+                if config is None
+                else _send_aprs_rf(event, message, config)
+            )
+        else:
+            aprs_rf = skipped()
+
+    except Exception as exc:
         aprs_rf = {
             "ok": False,
             "sent": False,
             "reason": "request_failed",
             "error": f"{type(exc).__name__}: {exc}",
         }
+
     try:
-        aprsis = _send_aprsis_bulletin(event, message)
-    except Exception as exc:  # noqa: BLE001 - aislamiento deliberado de salida secundaria
+        if authorized("EMERGENCIAS_APRSIS_CATEGORIES"):
+            aprsis = (
+                _send_aprsis_bulletin(event, message)
+                if config is None
+                else _send_aprsis_bulletin(event, message, config)
+            )
+        else:
+            aprsis = skipped()
+
+    except Exception as exc:
         aprsis = {
             "ok": False,
             "sent": False,
@@ -403,7 +515,12 @@ def dispatch_secondary_outputs(
             "error": f"{type(exc).__name__}: {exc}",
         }
 
-    voice_rf = _voice_result(event, message)
+    voice_rf = (
+        _voice_result(event, message)
+        if route == "emergencias"
+        else {**skipped(), "generated": False}
+    )
+
     result = DispatchResult(
         aprs_rf=aprs_rf,
         aprsis_bulletin=aprsis,

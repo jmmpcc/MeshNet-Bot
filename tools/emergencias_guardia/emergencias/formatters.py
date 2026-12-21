@@ -53,6 +53,128 @@ APRS_CATEGORY_LABELS = {
 APRS_TERMINAL_STATUSES = {"resolved", "cancelled", "expired", "closed"}
 
 
+def _aprs_datex_group_text(
+    event: Event,
+    limit: int,
+) -> str:
+    """
+    Genera un resumen APRS ASCII de un grupo DATEX autorizado.
+
+    Preserva estado, categoria, carretera, tramo y sentido.
+
+    Las restricciones selectivas nunca se presentan como
+    cierres universales.
+
+    Las medidas solo se resumen cuando no caben completas.
+    No modifica los datos originales ni los formatos Mesh.
+    """
+
+    group = event.metadata["datex_aprs_group"]
+
+    prefix = {
+        "new": "NUEVA",
+        "updated": "ACT",
+        "resolved": "FIN",
+    }[group["change"]]
+
+    if event.severity == "critical":
+        prefix += " CRIT"
+
+    details = [
+        _aprs_ascii_text(detail)
+        for detail in group.get("details", [])
+    ]
+
+    original_count = len(details)
+
+    category = APRS_CATEGORY_LABELS.get(
+        event.category, "INCIDENCIA"
+    )
+
+    # La presencia de condiciones selectivas impide
+    # presentar la incidencia como un cierre universal.
+    if (
+        event.category in {"lane_closed", "road_closed"}
+        and any(": " in detail for detail in details)
+    ):
+        category = "RESTR VIAL"
+
+    # Compactar exclusivamente prohibiciones selectivas
+    # explicitamente conocidas y equivalentes.
+    #
+    # No combinar restricciones de clases diferentes.
+    prohibited = {
+        "No usar carriles/calzada: pesados": "pesados",
+        "No usar carriles/calzada: autobuses": "buses",
+    }
+
+    if (
+        event.category in {"lane_closed", "road_closed"}
+        and details
+        and set(details).issubset(prohibited)
+    ):
+        vehicles = {
+            prohibited[detail]
+            for detail in details
+        }
+
+        ordered = [
+            vehicle
+            for vehicle in ("pesados", "buses")
+            if vehicle in vehicles
+        ]
+
+        details = [" y ".join(ordered)]
+        category = "RESTR VIAL"
+
+    header = _aprs_ascii_text(
+        f"DGT {prefix} {category}"
+    )
+
+    place = _aprs_ascii_text(
+        f"{event.road} km "
+        f"{group['start']:g}-{group['end']:g} "
+        f"{group['direction']}"
+    )
+
+    mandatory = f"{header} {place}"
+
+    full = mandatory
+
+    if details:
+        full += " | " + "; ".join(details)
+
+    if len(full) <= limit:
+        return full
+
+    # No representar una seleccion parcial como
+    # el conjunto completo de restricciones.
+
+    summary = f"{mandatory} | {original_count} medidas"
+
+    if len(summary) <= limit:
+        return summary
+
+    summary = f"{mandatory} | RESUMEN"
+
+    if len(summary) <= limit:
+        return summary
+
+    if len(mandatory) <= limit:
+        return mandatory
+
+    # No recortar intervalos kilometricos ni inventar
+    # una descripcion de cierre cuando no hay espacio.
+    fallback = _aprs_ascii_text(
+        f"DGT {prefix} {event.road} AVISO RESUMIDO"
+    )
+
+    if len(fallback) <= limit:
+        return fallback
+
+    return f"DGT {prefix} AVISO RESUMIDO"[:limit]
+
+
 def aprs_emergency_text(event: Event, max_chars: int = 67) -> str:
     """Construye el texto APRS compacto de una emergencia.
 
@@ -60,6 +182,15 @@ def aprs_emergency_text(event: Event, max_chars: int = 67) -> str:
     exactamente la semántica histórica EMERG/CRIT/FIN.
     """
     limit = max(24, int(max_chars or 67))
+
+    # Los eventos DGT individuales mantienen el formato
+    # histórico. Sólo los grupos virtuales usan el nuevo.
+    if (
+        event.source == "dgt_datex"
+        and event.metadata.get("datex_aprs_group")
+    ):
+        return _aprs_datex_group_text(event, limit)
+
     if event.source == "nasa_firms" and event.category == "wildfire":
         return _aprs_firms_text(event, limit)
 
