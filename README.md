@@ -302,14 +302,34 @@ El actualizador migra datos legacy sólo cuando el destino está vacío; no sobr
 
 ## Emergencias + APRS-IS: instalación portable y verificación
 
-En instalaciones Docker, el servicio `emergencias-check` se comunica con el
-broker por **TCP 8766** y con el gateway APRS por **UDP 9464**. Su configuración
-Compose fija `BROKER_CTRL_HOST=broker` y `APRS_CTRL_HOST=broker`. No configure
-`APRS_CTRL_HOST=broker` globalmente en `.env`: los contenedores `bot` y
-`aprs` comparten el espacio de red del broker y conservan su configuración
-de loopback. Consulte
+En Docker, los servicios `farmacias`, `farmacias-check`, `farmacias-daily`,
+`emergencias` y `emergencias-check` usan el gateway APRS por UDP 9464
+mediante `APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}`.
+El destino predeterminado es `broker`; puede personalizarse con
+`APPS_APRS_CTRL_HOST` en el .env general. No cambie
+`APRS_CTRL_HOST` globalmente: bot y APRS comparten el namespace del broker
+y conservan su loopback. El comprobador de Emergencias conserva además
+`BROKER_CTRL_HOST=broker` (TCP 8766). Consulte
 [la guía completa de topología Docker](docs/OPTIONAL_APPS_DOCKER.md#conectividad-de-emergencias-con-broker-y-aprs-en-docker-v7060)
 para los detalles de seguridad, persistencia y compatibilidad systemd.
+
+**ControlPanel → Emergencias → Propagación:** las columnas APRS-IS y APRS RF
+autorizan por separado categorías de EMERG, METEO y SERV. Al guardar la matriz,
+`notifications.secondary_transports` del config.json persistente prevalece
+sobre las listas antiguas del .env. Se aplica al recargar la configuración,
+sin recrear Docker. Se conservan los interruptores generales, los niveles
+mínimos y la aceptación previa de Mesh. Las incidencias DATEX II agrupadas
+generan una evaluación APRS por grupo confirmado, no una por medida.
+
+Para desplegar esta corrección en instalaciones existentes, espere a la
+imagen de Emergencias publicada en GHCR y utilice el actualizador oficial
+con los servicios seleccionados, recreando los contenedores opcionales
+afectados para que adopten el nuevo destino. No habilite servicios ni
+emisiones de Farmacias que estuvieran desactivados.
+[Configuración detallada de la matriz](tools/ControlPanel/README.md#matriz-de-propagación-y-salidas-aprs).
+
+Los pasos siguientes son un diagnóstico particular del comprobador,
+no una actualización completa de los cinco servicios.
 
 El host del broker se adapta **en memoria** cuando existe
 `BROKER_CTRL_HOST`, sin sustituir el contenido persistido en
@@ -347,7 +367,7 @@ print("APRS CONTROL:", os.getenv("APRS_CTRL_HOST"))
 '
 ```
 
-Los dos valores anteriores deben ser `broker` en ese servicio. Una comprobación
+El broker debe ser `broker`; el destino APRS será `broker` por defecto o el valor personalizado de `APPS_APRS_CTRL_HOST`. Una comprobación
 de red **sin emitir ningún mensaje por APRS-IS ni radio** utiliza el comando UDP
 `aprs_status`, documentado en
 [OPTIONAL_APPS_DOCKER.md](docs/OPTIONAL_APPS_DOCKER.md).
