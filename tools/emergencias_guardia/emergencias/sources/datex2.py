@@ -207,6 +207,62 @@ def _datex_metadata(
     return metadata
 
 
+
+def classify_datex_measure(metadata: dict, legacy_category: str) -> dict:
+    """Clasifica medidas explícitas sin activar todavía nuevas rutas.
+
+    Recibe los metadatos extraídos y la categoría histórica. Devuelve una
+    propuesta de categoría y alertas de calidad; no modifica el evento.
+    La activación queda pendiente de matriz y migración incremental.
+    """
+    restrictions = metadata.get("datex_restrictions", {})
+    management = set(restrictions.get("roadOrCarriagewayOrLaneManagementType", []))
+    winter = set(restrictions.get("winterEquipmentManagementType", []))
+    speed = restrictions.get("temporarySpeedLimit", [])
+    instructions = set(restrictions.get("generalInstructionToRoadUsersType", []))
+    groups = metadata.get("datex_vehicle_conditions", [])
+    # Solo un grupo explícitamente universal y sin calificadores permite
+    # interpretar un cierre como no selectivo. La ausencia no implica todos.
+    universal = bool(groups) and all(
+        group.get("children") == [{"name": "vehicleType", "value": "anyVehicle"}]
+        for group in groups
+    )
+    category = legacy_category
+    issues = []
+    if management & {"roadClosed", "carriagewayClosures", "laneClosures"}:
+        if not universal:
+            category = "traffic_restriction"
+        elif "roadClosed" in management:
+            category = "road_closed"
+        else:
+            category = "lane_closed"
+    elif management & {
+        "singleAlternateLineTraffic", "doNotUseSpecifiedLanesOrCarriageways",
+        "narrowLanes", "newRoadworksLayout", "intermittentShortTermClosures",
+        "useOfSpecifiedLanesOrCarriagewaysAllowed", "lanesDeviated",
+        "weightRestrictionInOperation",
+    } or speed or restrictions.get("speedManagementType") or instructions:
+        category = "traffic_restriction"
+    elif "useSnowChainsOrTyres" in winter:
+        cause = metadata.get("datex_cause", {})
+        category = ("snow" if "snowfall" in cause.get("poorEnvironmentType", [])
+                    else "traffic_restriction")
+    for value in speed:
+        try:
+            number = float(value)
+            if not math.isfinite(number) or number < 10:
+                issues.append("speed_value_unverified")
+        except (ValueError, TypeError):
+            issues.append("speed_value_unverified")
+    def has_extended(node):
+        """Detecta tipos extendidos sin inferir su significado."""
+        return (node.get("name") == "vehicleType" and node.get("value") == "_extended"
+                or any(has_extended(child) for child in node.get("children", [])))
+    if any(has_extended(group) for group in groups):
+        issues.append("vehicle_type_extended")
+    return {"category": category, "quality_flags": sorted(set(issues))}
+
+
 class Datex2Source(HttpSource):
     def parse(self, body: bytes) -> list[Event]:
         """Normaliza cada registro y conserva su situación padre explícita."""
