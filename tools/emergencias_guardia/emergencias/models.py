@@ -11,7 +11,7 @@ from typing import Any
 
 VALID_CATEGORIES = {
     "wildfire", "urban_fire", "industrial_fire", "traffic_collision",
-    "road_closed", "lane_closed", "traffic_obstruction", "traffic_restriction", "flood", "storm",
+    "road_closed", "lane_closed", "traffic_obstruction", "flood", "storm",
     "snow", "strong_wind", "extreme_temperature", "chemical",
     "power_outage", "water_outage", "gas_outage", "public_safety",
     "civil_protection", "earthquake", "tsunami", "volcanic", "landslide", "other",
