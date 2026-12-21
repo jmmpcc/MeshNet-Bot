@@ -104,3 +104,65 @@ def group_authorized_events(
         groups[(route, notification_group_key(event, route))].append(event)
     return {key: sorted(events, key=lambda event: event.event_id)
             for key, events in sorted(groups.items())}
+
+
+def consolidate_authorized_group(route: str, events: Iterable[Event]) -> dict:
+    """Consolida un grupo DGT previamente autorizado, sin modificar sus eventos.
+
+    Uso: consolidate_authorized_group(route, events).
+    Conserva categorías, severidades y condiciones de cada medida. La huella
+    excluye identificadores y versiones únicamente para ámbitos inequívocos.
+    No autoriza transportes secundarios ni genera mensajes o escrituras.
+    """
+    from .models import SEVERITY_RANK
+
+    items = list(events)
+    if not items or any(event.source != "dgt_datex" for event in items):
+        raise ValueError("Se requiere un grupo DGT no vacío")
+    if route not in {"meteo", "servicios", "emergencias"}:
+        raise ValueError("Ruta no válida")
+    keys = {notification_group_key(event, route) for event in items}
+    if len(keys) != 1:
+        raise ValueError("Los registros no pertenecen al mismo grupo")
+    key = next(iter(keys))
+
+    def encode(value):
+        """Serialización determinista sin alterar el orden lógico de condiciones."""
+        return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+    measures = {}
+    for event in items:
+        # Conservar texto y condiciones completas: no deducir equivalencias
+        # entre árboles de condiciones ni descartar restricciones desconocidas.
+        measure = {
+            "category": event.category,
+            "severity": event.severity,
+            "status": event.status,
+            "verification": event.verification,
+            "title": event.title,
+            "description": event.description,
+            "road": event.road,
+            "kilometre": event.kilometre,
+            "municipality": event.municipality,
+            "province": event.province,
+            "autonomous_region": event.autonomous_region,
+            "latitude": event.latitude,
+            "longitude": event.longitude,
+            "expected_end": event.expected_end,
+            "metadata": {
+                name: value for name, value in event.metadata.items()
+                if name not in {"datex_record_version"}
+            },
+        }
+        encoded = encode(measure)
+        measures[encoded] = json.loads(encoded)
+
+    ordered = [measures[value] for value in sorted(measures)]
+    payload = {"schema": 1, "route": route, "key": key, "measures": ordered}
+    return {
+        **payload,
+        "event_ids": sorted({event.event_id for event in items}),
+        "categories": sorted({event.category for event in items}),
+        "severity": max((event.severity for event in items), key=SEVERITY_RANK.__getitem__),
+        "semantic_hash": hashlib.sha256(encode(payload).encode("utf-8")).hexdigest(),
+    }
