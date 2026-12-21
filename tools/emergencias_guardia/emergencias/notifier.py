@@ -373,6 +373,19 @@ def process_incremental(
         old = observed.get(event_id)
         terminal = event.status in {"resolved", "cancelled", "expired"}
         if terminal:
+            # DGT: conservar un FIN pendiente entre comprobaciones, incluso
+            # cuando observed ya contiene el estado terminal. La cola conserva
+            # su ventana y reintentos; la entrega o revalidación decide su baja.
+            if grouped_enabled and event.source == "dgt_datex":
+                existing_final = next(
+                    (item for item in pending
+                     if item.get("event_id") == event_id
+                     and item.get("change") == "resolved"),
+                    None,
+                )
+                if existing_final is not None:
+                    observed[event_id] = _event_snapshot(event, existing_final["route"])
+                    continue
             pending[:] = [item for item in pending if item.get("event_id") != event_id]
             old_route = old.get("route") if old else None
             if old_route and event_id in delivered and _route_is_configured(config, old_route):
