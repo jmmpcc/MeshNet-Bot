@@ -105,8 +105,8 @@ def test_updater_migrates_legacy_data_without_overwrite() -> None:
     assert 'cp -a "${legacy_dir}/." "${docker_dir}/"' in text
 
 
-def test_meshcore_dependency_is_bounded_for_python311_broker() -> None:
-    """Evita que una release 2.3+ incompatible rompa el broker Python 3.11."""
+def test_meshcore_dependency_is_pinned_for_python311_broker() -> None:
+    """Conserva la versión 2.3.17 validada en el broker Python 3.11."""
     requirement_files = [
         ROOT / "requirements" / "requirements.txt",
         ROOT / "requirements" / "requirements.base.txt",
@@ -114,7 +114,10 @@ def test_meshcore_dependency_is_bounded_for_python311_broker() -> None:
     ]
     for requirement_file in requirement_files:
         text = requirement_file.read_text(encoding="utf-8")
-        assert "meshcore>=2.2.28,<2.3.0" in text
+        # Exigir una única dependencia exacta evita upgrades implícitos.
+        entries = [line.strip() for line in text.splitlines()
+                   if line.strip().lower().startswith("meshcore")]
+        assert entries == ["meshcore==2.3.17"], requirement_file
 
 
 def test_broker_image_smoke_imports_meshcore() -> None:
