@@ -394,7 +394,13 @@ def _emergency_config() -> dict[str, Any]:
 def _save_emergency_config(config: dict[str, Any]) -> None:
     from tools.emergencias_guardia.emergencias.config import atomic_write_json
     try:
-        atomic_write_json(EMERGENCIAS_CONFIG_FILE, config)
+        # El panel puede usar el directorio Docker aunque DATA_DIR del modulo
+        # apunte al directorio local. Autorizar solo la ruta seleccionada.
+        atomic_write_json(
+            EMERGENCIAS_CONFIG_FILE,
+            config,
+            shared_data_dir=EMERGENCIAS_CONFIG_FILE.parent,
+        )
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"No se pudo guardar la configuración: {exc}") from exc
 
