@@ -33,8 +33,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "allow_satellite_detection": False,
         "propagation_filter": {
             "minimum_severity": "low",
-            # Las nuevas restricciones requieren autorización expresa.
-            "categories": sorted(VALID_CATEGORIES - {"traffic_restriction"}),
+            "categories": sorted(VALID_CATEGORIES),
         },
         "incremental": {
             "batch_window_seconds": {
