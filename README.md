@@ -374,6 +374,8 @@ curl -fsS http://127.0.0.1:8790/health && echo
 
 Cuando `COMPOSE_PROFILES` contiene `farmacias` y/o `emergencias`, el panel usa las acciones Docker correspondientes. En instalaciones legacy sin esos perfiles conserva las acciones systemd.
 
+La agrupación DGT DATEX II se gestiona desde **Emergencias → Agrupación DGT**. Consulte [activación, persistencia y estadísticas](tools/ControlPanel/README.md#agrupación-dgt-datex-ii--emerg-dgt-11).
+
 Acceso LAN habitual:
 
 ```text
