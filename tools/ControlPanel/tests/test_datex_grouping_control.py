@@ -149,3 +149,33 @@ def test_dashboard_has_new_section_and_keeps_existing_controls(setup):
     assert html.index('id="tools"') < html.index('id="audit-section"')
     for identifier in ("audit-body", "auto-reply", "overview-emergencias_guardia", "maintenance-actions"):
         assert identifier in html
+
+
+def test_dashboard_navigation_has_matching_controls_and_initial_visibility(setup):
+    """Las tres secciones conservan sus IDs y sólo Aplicaciones es visible al inicio."""
+    from html.parser import HTMLParser
+
+    class NavigationParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.buttons = {}
+            self.panels = {}
+
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "button" and "aria-controls" in values:
+                self.buttons[values["aria-controls"]] = values
+            if values.get("id") in ("tools", "auto-reply-section", "audit-section"):
+                self.panels[values["id"]] = values
+
+    _, _, _, _, registry = setup
+    html = TestClient(web_admin.create_app(registry)).get("/").text
+    parser = NavigationParser()
+    parser.feed(html)
+    for section in ("tools", "auto-reply-section", "audit-section"):
+        button = parser.buttons[section]
+        assert button["onclick"] == f"selectDashboardSection('{section}')"
+        assert button["aria-pressed"] == str(section == "tools").lower()
+        assert ("hidden" in parser.panels[section]) == (section != "tools")
+    assert "function selectDashboardSection(id)" in html
+    assert "main > [hidden]{display:none!important}" in html
