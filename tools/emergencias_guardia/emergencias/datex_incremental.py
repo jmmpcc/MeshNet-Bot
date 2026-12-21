@@ -53,7 +53,7 @@ def plan_datex_changes(
     if not enabled or not source_enabled:
         pending.clear()
         # Al reactivar, tomar una referencia nueva sin reproducir el pasado.
-        state.update(initialized=False, observed={}, delivered={}, rebaseline=True)
+        state.update(initialized=False, observed={}, delivered={}, suspended={}, rebaseline=True)
         report.update(pending=0, paused="disabled")
         return state, report
     if not source_ok:
@@ -144,6 +144,10 @@ def plan_datex_changes(
         for key, snapshot in current.items():
             old = observed.get(key)
             queued = pending.get(key)
+            suspended = state.get("suspended", {}).pop(key, None)
+            if queued is None and suspended and suspended["snapshot"]["semantic_hash"] == snapshot["semantic_hash"]:
+                pending[key] = suspended
+                queued = suspended
             # Si cambia un ID o una versión, refrescar trazabilidad del pendiente
             # sin reiniciar su vencimiento; la huella no cambia por ello.
             if old is None or old["semantic_hash"] != snapshot["semantic_hash"]:
@@ -174,7 +178,11 @@ def plan_datex_changes(
                 # formateador; no anunciar el cierre a partir de una ausencia.
                 pending[key]["terminal_events"] = [event.to_dict() for event in terminal]
             else:
-                pending.pop(key, None)
+                abandoned = pending.pop(key, None)
+                if abandoned and not confirmed_terminal and abandoned["change"] != "resolved":
+                    state.setdefault("suspended", {})[key] = abandoned
+                if confirmed_terminal:
+                    state.get("suspended", {}).pop(key, None)
                 # Retener la última observación: una exclusión territorial o
                 # una instantánea incompleta no es una nueva incidencia.
                 if confirmed_terminal:

@@ -318,6 +318,19 @@ def process_incremental(
             notification_root["datex_grouping_shadow"] = grouped_state
             report["datex_grouping_shadow"] = grouped_report
 
+    # Bloque C: activación expresa, con estado distinto al modo sombra.
+    grouped_ids = set()
+    grouped_enabled = config["notifications"]["incremental"].get("datex_grouping_enabled") is True
+    if grouped_enabled:
+        from .datex_delivery import prepare_datex_delivery
+        grouped_ids = prepare_datex_delivery(
+            notification_root, incremental, events, config, now, datex_source_ok,
+        )
+
+    elif notification_root.get("datex_grouping_active") and datex_source_ok:
+        from .datex_delivery import restore_individual_pending
+        restore_individual_pending(notification_root, incremental, events, config, now)
+
     current_routes = {
         event.event_id: route_event(event, config)
         for event in events
@@ -390,7 +403,23 @@ def process_incremental(
         pending[:] = pending[-max_pending:]
         report["trimmed"] = True
 
-    delivery = _deliver_pending(pending, delivered, config, timestamp)
+    if grouped_enabled:
+        from .datex_delivery import (deliver_datex_groups, remove_redundant_datex_pending,
+                                     revalidate_datex_pending)
+        if not datex_source_ok:
+            grouped_ids.update(p["event_id"] for p in pending if p["event"].get("source") == "dgt_datex")
+        if datex_source_ok:
+            revalidate_datex_pending(incremental, events, config, now)
+            remove_redundant_datex_pending(notification_root, incremental, grouped_ids, now)
+        grouped_report = deliver_datex_groups(
+            notification_root, incremental, events, config, now, datex_source_ok,
+            lambda: save_state(state),
+        )
+        report["datex_grouping"] = grouped_report
+    delivery = _deliver_pending(pending, delivered, config, timestamp, skip_ids=grouped_ids)
+    if grouped_enabled:
+        delivery["sent"] += grouped_report["sent"]
+        delivery["failed"] += grouped_report["failed"]
     report.update(delivery)
     report["pending"] = len(pending)
     incremental["last_check_at"] = now.isoformat()
@@ -435,12 +464,16 @@ def _deliver_pending(
     delivered: dict[str, Any],
     config: dict[str, Any],
     timestamp: float,
+    *,
+    skip_ids: set[str] | None = None,
 ) -> dict[str, int]:
     report = {"sent": 0, "failed": 0}
     maximum = max(1, int(config["notifications"].get("max_events_per_broadcast", 3)))
     delay = max(0.0, float(config["notifications"].get("inter_message_delay_seconds", 8)))
     due_groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for item in pending:
+        if skip_ids and item.get("event_id") in skip_ids:
+            continue
         if float(item.get("not_before", 0)) <= timestamp:
             key = (str(item["route"]), str(item["change"]))
             due_groups.setdefault(key, []).append(item)
@@ -545,6 +578,7 @@ def _audit_mesh_delivery(
     response: dict[str, Any],
     route: str,
     change: str = "",
+    group: dict[str, Any] | None = None,
 ) -> None:
     """Registra una entrega Mesh ya resuelta sin intervenir en el envío.
 
@@ -554,11 +588,11 @@ def _audit_mesh_delivery(
     """
     audit_delivery(
         app="emergencias",
-        source=event.source if event else "multiple",
-        event_id=event.event_id if event else "",
+        source=event.source if event else ("dgt_datex" if group else "multiple"),
+        event_id=event.event_id if event else (group["key"] if group else ""),
         operation_id=operation_id,
-        category=event.category if event else route,
-        severity=event.severity if event else "",
+        category=event.category if event else (",".join(group["categories"]) if group else route),
+        severity=event.severity if event else (group["severity"] if group else ""),
         status=event.status if event else "",
         transport=str(target.get("network") or "mesh"),
         destination=f"channel:{target.get('channel')}",
@@ -566,7 +600,8 @@ def _audit_mesh_delivery(
         message=message,
         result=result_from_response(response),
         result_detail=str(response.get("reason") or response.get("error") or ""),
-        metadata={"response": response, "route": route, "change": change},
+        metadata={"response": response, "route": route, "change": change,
+                  **({"event_ids": group["event_ids"], "semantic_hash": group["semantic_hash"]} if group else {})},
     )
 
 def _send_message(
