@@ -7,6 +7,7 @@ No utiliza Docker, systemd, FTPS ni datos productivos.
 """
 from __future__ import annotations
 
+import json
 import os
 import stat
 import tempfile
@@ -44,12 +45,25 @@ class PublicMapFilePermissionsTests(unittest.TestCase):
                     self.assertEqual(stat.S_IMODE(state.stat().st_mode), 0o640)
                     self.assertEqual(state.stat().st_gid, data_dir.stat().st_gid)
 
-    def test_config_and_other_files_remain_private(self) -> None:
-        """La configuración y ficheros internos conservan permisos 0600."""
+    def test_repeated_config_writes_remain_group_readable(self) -> None:
+        """La configuración conserva grupo, permisos y contenido tras cada escritura."""
+        with tempfile.TemporaryDirectory() as root:
+            data_dir = Path(root)
+            target = data_dir / "config.json"
+            with patch.object(config, "DATA_DIR", data_dir):
+                for index in range(2):
+                    payload = {"synthetic": index}
+                    config.atomic_write_json(target, payload)
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+                    self.assertEqual(target.stat().st_gid, data_dir.stat().st_gid)
+                    self.assertEqual(json.loads(target.read_text(encoding="utf-8")), payload)
+
+    def test_other_files_remain_private(self) -> None:
+        """Los ficheros internos conservan permisos 0600."""
         with tempfile.TemporaryDirectory() as root:
             data_dir = Path(root)
             with patch.object(config, "DATA_DIR", data_dir):
-                for name in ("config.json", "internal.json"):
+                for name in ("internal.json", "credentials.json"):
                     target = data_dir / name
                     config.atomic_write_json(target, {"synthetic": True})
                     self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
