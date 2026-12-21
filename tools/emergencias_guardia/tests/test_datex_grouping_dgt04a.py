@@ -6,7 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from emergencias.config import DEFAULT_CONFIG
-from emergencias.sources.datex2 import Datex2Source, classify_datex_measure
+from emergencias.sources.datex2 import Datex2Source
+from emergencias.notifier import route_event
 from emergencias.datex_grouping import notification_group_key, group_authorized_events
 from test_datex_metadata_dgt03a import audited_xml
 
@@ -20,11 +21,12 @@ class DatexGroupingTests(unittest.TestCase):
         """Cinco medidas autorizadas se agrupan en dos rutas."""
         routed = []
         for event in self.events:
-            category = classify_datex_measure(event.metadata, event.category)["category"]
-            routed.append((event, "meteo" if category == "snow" else "servicios"))
+            route = route_event(event, DEFAULT_CONFIG)
+            self.assertIsNotNone(route)
+            routed.append((event, route))
         groups = group_authorized_events(routed)
         self.assertEqual(len(groups), 2)
-        self.assertEqual(sorted(len(items) for items in groups.values()), [1, 4])
+        self.assertEqual(sorted(len(items) for items in groups.values()), [2, 3])
         self.assertTrue(all(key.startswith("dgt_group:") for _, key in groups))
 
     def test_stable_content_changes(self):
