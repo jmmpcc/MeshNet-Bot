@@ -1,4 +1,4 @@
-name: Validate v7.0.50 APRS category matrix
+name: Validate APRS category matrix and delivery
 
 on:
   push:
@@ -6,11 +6,15 @@ on:
       - feature/v7.0.50-aprs-category-matrix
   pull_request:
     paths:
-      - tools/ControlPanel/aprs_category_matrix.py
-      - tools/ControlPanel/control_panel.py
-      - tools/ControlPanel/start_control_panel.sh
-      - tools/emergencias_guardia/emergencias/emergency_dispatcher.py
+      - tools/ControlPanel/**
+      - tools/emergencias_guardia/**
+      - tools/farmacias_guardia/**
+      - shared/delivery_audit.py
+      - shared/app_aprs_dispatcher.py
+      - docker-compose.rpi.yml
       - tests/test_emergency_aprs_category_matrix_v7050.py
+      - tests/test_emergency_dispatcher.py
+      - tests/test_delivery_audit_v7048.py
       - .github/workflows/validate-v7050-aprs-category-matrix.yml
 
 permissions:
@@ -19,6 +23,19 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      APPS_APRS_ENABLED: "0"
+      EMERGENCIAS_APRS_ENABLED: "0"
+      EMERGENCIAS_APRS_RF_ENABLED: "0"
+      APRSIS_PUSH_ENABLED: "0"
+      APRSIS_EMERGENCY_BULLETIN_ENABLED: "0"
+      EMERGENCIAS_VOICE_RF_ENABLED: "0"
+      FARMACIAS_APRS_ENABLED: "0"
+      FARMACIAS_APRS_AUTOMATIC: "0"
+      EMERGENCIAS_DATA_DIR: ${{ runner.temp }}/aprs-emergencias
+      EMERGENCIAS_CONFIG_FILE: ${{ runner.temp }}/aprs-emergencias/config.json
+      FARMACIAS_DATA_DIR: ${{ runner.temp }}/aprs-farmacias
+      DELIVERY_AUDIT_DB: ${{ runner.temp }}/aprs-audit.sqlite3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,20 +53,40 @@ jobs:
           python3 -m py_compile \
             tools/ControlPanel/web_admin.py \
             tools/ControlPanel/aprs_category_matrix.py \
+            tools/ControlPanel/aprs_propagation_control.py \
             tools/ControlPanel/control_panel.py \
-            tools/emergencias_guardia/emergencias/emergency_dispatcher.py
+            tools/emergencias_guardia/emergencias/emergency_dispatcher.py \
+            tools/emergencias_guardia/emergencias/notifier.py \
+            tools/emergencias_guardia/emergencias/datex_delivery.py \
+            tools/emergencias_guardia/emergencias/datex_formatters.py \
+            tools/emergencias_guardia/emergencias/formatters.py
           bash -n tools/ControlPanel/start_control_panel.sh
 
-      - name: v7.0.50 targeted regressions
+      - name: APRS category matrix, dispatcher and audit
         run: |
-          python3 -m pytest tests/test_emergency_aprs_category_matrix_v7050.py -v
+          python3 -m pytest \
+            tests/test_emergency_aprs_category_matrix_v7050.py \
+            tests/test_emergency_dispatcher.py \
+            tests/test_delivery_audit_v7048.py -v
 
-      - name: ControlPanel and delivery-audit regressions
+      - name: DATEX grouped and individual APRS delivery
+        run: |
+          python3 -m pytest \
+            tools/emergencias_guardia/tests/test_datex_metadata_dgt03a.py \
+            tools/emergencias_guardia/tests/test_datex_incremental_dgt04b.py \
+            tools/emergencias_guardia/tests/test_datex_delivery_dgt06.py -v
+
+      - name: Farmacias APRS compatibility
+        run: |
+          python3 -m pytest \
+            tools/farmacias_guardia/tests/test_app_aprs_dispatcher.py \
+            tools/farmacias_guardia/tests/test_farmacias_guardia.py -v
+
+      - name: ControlPanel regressions
         run: |
           python3 -m pytest \
             tools/ControlPanel/tests/test_web_admin.py \
-            tests/test_delivery_audit_v7048.py \
-            -v
+            tools/ControlPanel/tests/test_datex_grouping_control.py -v
 
       - name: Diff hygiene
         run: git diff --check HEAD^ HEAD
