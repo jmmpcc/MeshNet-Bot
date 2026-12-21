@@ -404,3 +404,7 @@ python3 -m pytest tests/test_emergency_sources_v7043.py tools/ControlPanel/tests
 
 La nueva batería cubre normalización CAP, cancelación CAP, filtrado hidrológico
 CHE y exposición de las nuevas fuentes en el ControlPanel.
+
+## Agrupación DATEX II desde MeshNet Control
+
+El interruptor optativo de agrupación se administra desde **Emergencias → Agrupación DGT**. Véase la [guía del ControlPanel](../ControlPanel/README.md#agrupación-dgt-datex-ii--emerg-dgt-11) para activar, desactivar y consultar el estado real sin modificar el motor ni el histórico.

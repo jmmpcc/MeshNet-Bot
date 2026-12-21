@@ -1,6 +1,7 @@
 """Panel operativo seguro para aplicaciones independientes de MeshNet."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import json
@@ -20,7 +21,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, HTTPException, Request as FastAPIRequest
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 # La raíz del repositorio debe estar disponible antes de importar módulos
 # compartidos como ``shared.delivery_audit``. El Control Panel se ejecuta
@@ -211,6 +212,11 @@ class EnabledPayload(BaseModel):
 
 class ActionPayload(BaseModel):
     confirmed: bool = False
+
+
+class DatexGroupingPayload(BaseModel):
+    """Explicit boolean; strings and numeric values are rejected."""
+    enabled: StrictBool
 
 
 class EmergencyFiltersPayload(BaseModel):
@@ -482,6 +488,20 @@ def create_app(registry: ToolRegistry | None = None, auth_token: str | None = No
             )
         return await call_next(request)
 
+    emergency_write_lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def serialize_emergency_writes(request: FastAPIRequest, call_next):
+        """Avoid simultaneous config read/modify/write operations within this panel."""
+        path = request.url.path
+        if request.method in {"PUT", "POST", "PATCH", "DELETE"} and (
+            path.startswith("/api/emergencias/") or
+            path.startswith("/api/tools/emergencias_guardia/")
+        ):
+            async with emergency_write_lock:
+                return await call_next(request)
+        return await call_next(request)
+
     def require_enabled(tool_id: str) -> None:
         if not registry.enabled(tool_id):
             raise HTTPException(status_code=409, detail="Habilite la aplicación antes de configurarla")
@@ -590,6 +610,39 @@ def create_app(registry: ToolRegistry | None = None, auth_token: str | None = No
             payload.meshcore_channel, payload.meshtastic_channel,
         )):
             raise HTTPException(status_code=422, detail="El canal debe estar entre -1 y 255")
+
+    def datex_grouping_operation(enabled: bool | None = None) -> dict[str, Any]:
+        """Use the authoritative deployment config; never send raw state to the UI."""
+        require_enabled("emergencias_guardia")
+        from tools.ControlPanel.datex_grouping_control import grouping_status
+        try:
+            if EMERGENCIAS_DOCKER_MODE:
+                # The config is normally 0600 inside Docker. Execute the local,
+                # reviewed adapter in the existing container with a fixed argv.
+                # This avoids chmod/chown, a shell, or a new image dependency.
+                source = (BASE_DIR / "datex_grouping_control.py").read_text(encoding="utf-8")
+                mode = "status" if enabled is None else "enable" if enabled else "disable"
+                action = ActionDefinition(
+                    "datex_grouping", "Agrupación DATEX II", "command",
+                    ("docker", "compose", "-f", str(REPO_DIR / "docker-compose.rpi.yml"),
+                     "--profile", "emergencias", "exec", "-T", "-w", "/app",
+                     "emergencias", "python", "-c", source, mode),
+                )
+                response = execute_action(action)
+                if not response["ok"] or not isinstance(response["data"], dict):
+                    raise HTTPException(503, "No se pudo acceder a DATEX II en Docker; compruebe el servicio")
+                return response["data"]
+            return grouping_status(EMERGENCIAS_CONFIG_FILE, enabled)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(503, "No se pudo acceder a la configuración DATEX II") from exc
+
+    @app.get("/api/emergencias/datex-grouping")
+    def get_datex_grouping() -> dict[str, Any]:
+        return datex_grouping_operation()
+
+    @app.put("/api/emergencias/datex-grouping")
+    def set_datex_grouping(payload: DatexGroupingPayload) -> dict[str, Any]:
+        return datex_grouping_operation(payload.enabled)
 
     @app.get("/api/emergencias/collection")
     def get_emergency_collection() -> dict[str, Any]:
@@ -932,8 +985,24 @@ button{border:0;border-radius:10px;padding:9px 12px;font-weight:750;cursor:point
 .tabs{display:flex;gap:6px;overflow-x:auto;margin:18px 0 8px;padding-bottom:4px}.tab{white-space:nowrap;background:#213b53;color:#dceafa}.tab.active{background:var(--accent);color:#05251b}.tab-panel{display:none}.tab-panel.active{display:block}.status-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.status-card{padding:13px;border:1px solid var(--line);border-radius:13px;background:#091a2a}.status-card strong{display:block;font-size:1.15rem;margin-top:5px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#687b8d;margin-right:6px}.dot.ok{background:var(--accent)}.dot.warn{background:#ffc857}.source-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin-top:12px}.province-search{width:100%;background:#173149;color:white;border:1px solid #365773;border-radius:8px;padding:9px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{background:#24465f;border-radius:20px;padding:5px 9px;font-size:.82rem}.matrix th.sev-low{color:#75c8ff}.matrix th.sev-medium{color:#ffd166}.matrix th.sev-high{color:#ff9f43}.matrix th.sev-critical{color:#ff7770}.matrix tr:hover td{background:#18334a}.toasts{position:fixed;right:18px;bottom:18px;z-index:20;display:grid;gap:8px;max-width:360px}.toast{padding:12px 15px;border-radius:11px;background:#124d3d;color:#d8fff1;box-shadow:0 10px 30px #0008}.toast.bad{background:#5b2d32;color:#ffd4d1}
 .audit-shell{margin-bottom:20px}.audit-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:14px 0}.audit-stat{background:#091a2a;border:1px solid var(--line);border-radius:14px;padding:13px}.audit-stat span{display:block;color:var(--muted);font-size:.76rem;text-transform:uppercase;letter-spacing:.04em}.audit-stat strong{display:block;font-size:1.45rem;margin-top:4px}.audit-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px;margin:12px 0}.audit-filters select,.audit-filters input{width:100%;background:#173149;color:white;border:1px solid #365773;border-radius:9px;padding:9px}.audit-table-wrap{overflow:auto;border:1px solid var(--line);border-radius:14px}.audit-table{width:100%;border-collapse:collapse;min-width:900px}.audit-table th{position:sticky;top:0;background:#132d45;color:#a9bed2;text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;padding:10px;border-bottom:1px solid var(--line)}.audit-table td{padding:11px 10px;border-bottom:1px solid #213e57;vertical-align:top}.audit-row{cursor:pointer}.audit-row:hover{background:#17314988}.audit-message{max-width:520px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.audit-detail{display:none;background:#071726}.audit-detail.open{display:table-row}.audit-detail>td{padding:14px}.delivery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.delivery-card{background:#10283e;border:1px solid #294a65;border-radius:12px;padding:12px}.delivery-card strong{display:block;margin-bottom:6px}.transport-chip{display:inline-block;border-radius:20px;padding:4px 8px;margin:2px;background:#203f58;color:#dceafa;font-size:.78rem}.transport-chip.meshcore{background:#154c3d;color:#8ef2ce}.transport-chip.meshtastic{background:#173f69;color:#9fd0ff}.transport-chip.aprs,.transport-chip.aprs_rf,.transport-chip.aprsis{background:#6a4218;color:#ffd39a}.result-pill{display:inline-block;border-radius:20px;padding:4px 9px;font-size:.78rem;font-weight:800}.result-pill.ok{background:#124d3d;color:#7bf0c7}.result-pill.partial{background:#66511d;color:#ffe08b}.result-pill.error{background:#5b2d32;color:#ffd4d1}.result-pill.skipped,.result-pill.duplicate,.result-pill.rate_limited{background:#33455a;color:#c7d7e5}.audit-meta{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}.audit-empty{text-align:center;padding:26px;color:var(--muted)}
 @media(max-width:520px){.grid{grid-template-columns:1fr}header,main{padding:16px}.card{padding:17px}}
-</style></head><body><header><div class="logo">MN</div><div><h1>MeshNet Control</h1><div class="sub">Estado, datos y operación de aplicaciones independientes · UI 2 · v7.0.48</div></div></header><main><section class="card" style="margin-bottom:20px"><div class="row"><h2>Respuesta automática</h2><span id="auto-reply-state" class="badge">CARGANDO</span></div><p class="sub">Responde en los canales elegidos del mismo transporte. Usa <strong>{message}</strong> para insertar el mensaje recibido.</p><div id="auto-reply" class="filterbox">Cargando configuración…</div></section><section class="card audit-shell"><div class="row"><div><h2>Mensajes emitidos</h2><p class="sub">Histórico común de entregas de Emergencias, Farmacias y futuras aplicaciones.</p></div><button class="secondary" onclick="loadDeliveryAudit()">Actualizar</button></div><div id="audit-stats" class="audit-stats"><div class="audit-stat"><span>Estado</span><strong>…</strong></div></div><div class="audit-filters"><select id="audit-hours" onchange="loadDeliveryAudit()"><option value="24">Últimas 24 h</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option><option value="0">Todo</option></select><select id="audit-app" onchange="loadDeliveryAudit()"><option value="">Todas las aplicaciones</option></select><select id="audit-source" onchange="loadDeliveryAudit()"><option value="">Todas las fuentes</option></select><select id="audit-transport" onchange="loadDeliveryAudit()"><option value="">Todos los medios</option></select><select id="audit-result" onchange="loadDeliveryAudit()"><option value="">Todos los resultados</option></select><input id="audit-query" placeholder="Buscar mensaje, evento o destino…" onkeydown="if(event.key==='Enter')loadDeliveryAudit()"></div><div class="toolbar"><button onclick="loadDeliveryAudit()">Aplicar filtros</button><button class="secondary" onclick="exportDeliveryAudit()">Exportar CSV</button></div><div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>Fecha / hora</th><th>Aplicación</th><th>Fuente</th><th>Mensaje</th><th>Medios</th><th>Resultado</th></tr></thead><tbody id="audit-body"><tr><td colspan="6" class="audit-empty">Cargando actividad…</td></tr></tbody></table></div></section><div id="tools" class="grid"><div class="card"><h2>Cargando aplicaciones…</h2><p class="muted">Si este mensaje no desaparece, recarga sin caché y revisa la consola del navegador.</p></div></div><noscript><div class="card"><h2>JavaScript deshabilitado</h2><p>El ControlPanel necesita JavaScript para mostrar las aplicaciones.</p></div></noscript></main><div id="toasts" class="toasts"></div>
+/* Layout operativo: aplicaciones antes del histórico; paneles amplios y responsive. */
+.dashboard-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}.dashboard-nav button{color:#dceafa;background:#173149;border:1px solid var(--line);border-radius:8px;padding:8px 13px}.dashboard-nav button:hover,.dashboard-nav button:focus-visible{border-color:var(--accent);color:var(--accent)}.dashboard-nav button[aria-pressed="true"]{background:#245781;border-color:var(--accent);color:#fff}main > [hidden]{display:none!important}
+#tools{grid-template-columns: minmax(0,1fr);margin-bottom:20px}.card{min-width:0}.maintenance-actions{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.maintenance-actions summary{cursor:pointer;color:var(--muted);font-weight:650}.datex-toggle{display:flex;gap:9px;align-items:center;font-weight:700}.datex-toggle input{appearance:none;flex:none;width:42px;height:24px;border:1px solid #71869a;border-radius:20px;background:#23394d;margin:0;cursor:pointer;position:relative}.datex-toggle input::before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#c9d6e3}.datex-toggle input:checked{background:var(--accent);border-color:var(--accent)}.datex-toggle input:checked::before{left:21px;background:#07382a}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--accent2);outline-offset:3px}
+@media(min-width:1050px){#tools{grid-template-columns:repeat(2,minmax(0,1fr))}#tools:has(#overview-emergencias_guardia){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.status-grid,.source-status{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.row{flex-wrap:wrap}.tabs{flex-wrap:wrap;overflow-x:visible}.channel-grid{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><header><div class="logo">MN</div><div><h1>MeshNet Control</h1><div class="sub">Estado, datos y operación de aplicaciones independientes · UI 2 · v7.0.48</div></div></header><main><nav class="dashboard-nav" aria-label="Secciones del panel"><button type="button" aria-controls="tools" aria-pressed="true" onclick="selectDashboardSection('tools')">Aplicaciones</button><button type="button" aria-controls="auto-reply-section" aria-pressed="false" onclick="selectDashboardSection('auto-reply-section')">Respuesta automática</button><button type="button" aria-controls="audit-section" aria-pressed="false" onclick="selectDashboardSection('audit-section')">Mensajes emitidos</button></nav><div id="tools" class="grid"><div class="card"><h2>Cargando aplicaciones…</h2><p class="muted">Si este mensaje no desaparece, recarga sin caché y revisa la consola del navegador.</p></div></div><section class="card" id="auto-reply-section" hidden style="margin-bottom:20px"><div class="row"><h2>Respuesta automática</h2><span id="auto-reply-state" class="badge">CARGANDO</span></div><p class="sub">Responde en los canales elegidos del mismo transporte. Usa <strong>{message}</strong> para insertar el mensaje recibido.</p><div id="auto-reply" class="filterbox">Cargando configuración…</div></section><section class="card audit-shell" id="audit-section" hidden><div class="row"><div><h2>Mensajes emitidos</h2><p class="sub">Histórico común de entregas de Emergencias, Farmacias y futuras aplicaciones.</p></div><button class="secondary" onclick="loadDeliveryAudit()">Actualizar</button></div><div id="audit-stats" class="audit-stats"><div class="audit-stat"><span>Estado</span><strong>…</strong></div></div><div class="audit-filters"><select id="audit-hours" onchange="loadDeliveryAudit()"><option value="24">Últimas 24 h</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option><option value="0">Todo</option></select><select id="audit-app" onchange="loadDeliveryAudit()"><option value="">Todas las aplicaciones</option></select><select id="audit-source" onchange="loadDeliveryAudit()"><option value="">Todas las fuentes</option></select><select id="audit-transport" onchange="loadDeliveryAudit()"><option value="">Todos los medios</option></select><select id="audit-result" onchange="loadDeliveryAudit()"><option value="">Todos los resultados</option></select><input id="audit-query" placeholder="Buscar mensaje, evento o destino…" onkeydown="if(event.key==='Enter')loadDeliveryAudit()"></div><div class="toolbar"><button onclick="loadDeliveryAudit()">Aplicar filtros</button><button class="secondary" onclick="exportDeliveryAudit()">Exportar CSV</button></div><div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>Fecha / hora</th><th>Aplicación</th><th>Fuente</th><th>Mensaje</th><th>Medios</th><th>Resultado</th></tr></thead><tbody id="audit-body"><tr><td colspan="6" class="audit-empty">Cargando actividad…</td></tr></tbody></table></div></section><noscript><div class="card"><h2>JavaScript deshabilitado</h2><p>El ControlPanel necesita JavaScript para mostrar las aplicaciones.</p></div></noscript></main><div id="toasts" class="toasts"></div>
 <script>
+// Cambia únicamente la sección visible; conserva nodos, filtros y datos cargados.
+function selectDashboardSection(id){
+  const ids=['tools','auto-reply-section','audit-section'];
+  if(!ids.includes(id))return;
+  for(const key of ids){const panel=document.getElementById(key);if(panel)panel.hidden=key!==id;}
+  for(const button of document.querySelectorAll('.dashboard-nav button[aria-controls]')){
+    button.setAttribute('aria-pressed',String(button.getAttribute('aria-controls')===id));
+  }
+  // Reutiliza el desplegable histórico y lo abre al entrar en su sección.
+  if(id==='audit-section'){const details=document.querySelector('#audit-section .delivery-audit-details');if(details)details.open=true;}
+}
 function fatalUi(title,message){const box=document.querySelector('#tools');if(!box)return;box.innerHTML='<div class="card"><h2 class="ui-error-title"></h2><p class="pill bad ui-error-message"></p><p class="muted">Recarga con Ctrl+F5. Si continúa, abre /api/tools.</p></div>';box.querySelector('.ui-error-title').textContent=title;box.querySelector('.ui-error-message').textContent=String(message)}
 window.addEventListener('error',event=>fatalUi('No se pudo mostrar el panel',event.message||'Error JavaScript'));
 window.addEventListener('unhandledrejection',event=>fatalUi('Error cargando el panel',(event.reason&&event.reason.message)||event.reason||'Error desconocido'));
@@ -957,7 +1026,37 @@ function renderCommandResult(result){
   return `<div class="command-results">${Object.entries(result).map(([key,value])=>`<div class="field"><span class="key">${label(key)}</span><div class="value">${['salida','stdout','stderr'].includes(key)&&typeof value==='string'&&value?`<pre class="command-output">${esc(value)}</pre>`:render(value,key)}</div></div>`).join('')}</div>`;
 }
 async function request(url,options={}){const r=await fetch(url,{headers,...options});const d=await r.json();if(!r.ok)throw Error(d.detail||'No se pudo completar la operación');return d}
-function emergencyTabsHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<nav class="tabs"><button class="tab active" onclick="openEmergencyTab('summary',this)">Resumen</button><button class="tab" onclick="openEmergencyTab('collection',this)">Fuentes y cobertura</button><button class="tab" onclick="openEmergencyTab('propagation',this)">Propagación</button></nav>`}
+function emergencyTabsHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<nav class="tabs"><button class="tab active" onclick="openEmergencyTab('summary',this)">Resumen</button><button class="tab" onclick="openEmergencyTab('collection',this)">Fuentes y cobertura</button><button class="tab" onclick="openEmergencyTab('propagation',this)">Propagación</button><button class="tab" onclick="openEmergencyTab('datex',this);loadDatexGrouping()">Agrupación DGT</button></nav>`}
+// DATEX II: lazy read, explicit confirmation and refresh; no periodic or automatic writes.
+function datexGroupingHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<section class="filterbox tab-panel" data-emtab="datex"><h3>Agrupación DGT · DATEX II</h3><div id="datex-grouping" aria-live="polite">Abre esta pestaña para consultar el estado.</div></section>`}
+async function loadDatexGrouping(enabled=null){
+  const box=document.querySelector('#datex-grouping');if(!box)return;
+  if(box.dataset.busy==='1')return;
+  box.dataset.busy='1';box.textContent=enabled===null?'Consultando configuración…':'Guardando configuración…';
+  try{
+    const options=enabled===null?{}:{method:'PUT',body:JSON.stringify({enabled})};
+    const d=await request('/api/emergencias/datex-grouping',options);
+    if(!box.isConnected)return;
+    const stats=d.stats;
+    const metrics=stats?[
+      ['Grupos observados',stats.observed_groups],['Incidencias agrupadas',stats.observed_members],
+      ['Referencias entregadas',stats.delivered_snapshots],['Grupos pendientes',stats.pending_groups],
+      ['Grupos suspendidos',stats.suspended_groups]
+    ].map(([label,value])=>`<div class="status-card">${esc(label)}<strong>${esc(value)}</strong></div>`).join(''):
+      '<p class="hint">'+(d.stats_status==='not_initialized'?'Todavía no existe estado agrupado activo.':'Estadísticas no disponibles; no se muestran ceros ficticios.')+'</p>';
+    const warning=!d.source_enabled||!d.notifications_enabled?'La fuente DGT o los avisos generales están desactivados. La agrupación no los habilita.':(!d.enabled&&stats?'El estado agrupado anterior puede permanecer hasta una recogida DGT correcta.':'El cambio se aplica en el siguiente ciclo de comprobación; no requiere reinicio.');
+    box.innerHTML=`<div class="row"><label class="datex-toggle"><input type="checkbox" id="datex-enabled" role="switch" ${d.enabled?'checked':''}> Agrupar avisos DGT</label><span class="badge ${d.enabled?'on':''}">${d.enabled?'ACTIVADA':'DESACTIVADA'}</span></div>
+      <p class="hint">${esc(warning)}</p><div class="toolbar"><button id="datex-save">Guardar cambio</button><button class="secondary" id="datex-refresh">Actualizar estadísticas</button></div>
+      <h3>Estado persistido</h3><div class="status-grid">${metrics}</div><p class="hint">Última recogida DGT: ${esc(ago(d.last_dgt_success))}. ${stats&&!stats.initialized?'Estado aún sin inicializar.':''}</p>
+      <details class="config-section"><summary>Cómo funciona y qué cambia al desactivar</summary><p>Consolida medidas compatibles de Meteorología y Servicios que ya superaron los filtros. Emergencias conserva los avisos individuales; si un grupo no se puede representar, se mantiene el recorrido individual.</p><p>Las referencias entregadas incluyen la referencia semántica migrada, no son un contador acumulado de tramas ni prueban recepción por radio. Al desactivar, el motor recupera pendientes individuales tras una recogida DGT correcta; una entrega parcial puede repetirse en algún destino. No se borra el histórico.</p></details>`;
+    box.querySelector('#datex-save').disabled=true;
+    box.querySelector('#datex-enabled').addEventListener('change',e=>{box.querySelector('#datex-save').disabled=e.target.checked===d.enabled});
+    box.querySelector('#datex-save').addEventListener('click',()=>{const next=box.querySelector('#datex-enabled').checked;if(next!==d.enabled&&confirm(next?'¿Activar la agrupación DGT?':'¿Desactivar la agrupación y volver a avisos individuales?'))loadDatexGrouping(next)});
+    box.querySelector('#datex-refresh').addEventListener('click',()=>loadDatexGrouping());
+    if(enabled!==null)toast('Configuración DATEX II guardada');
+  }catch(e){if(box.isConnected){box.textContent=e.message;const retry=document.createElement('button');retry.className='secondary';retry.textContent='Reintentar consulta';retry.onclick=()=>loadDatexGrouping();box.appendChild(retry);if(enabled!==null)toast('No se pudo confirmar el cambio',true)}}
+  finally{delete box.dataset.busy}
+}
 function summaryHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<section class="filterbox tab-panel active" data-emtab="summary"><h3>Resumen operativo</h3><div id="overview-emergencias_guardia" class="empty">Cargando estado…</div></section>`}
 function filterHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<section class="filterbox tab-panel" data-emtab="propagation"><h3>Matriz de propagación</h3><p class="muted">Elige las combinaciones exactas que podrán enviarse.</p><div id="filters-${t.id}" class="empty">Cargando filtros…</div></section>`}
 function collectionHtml(t){return !t.enabled||t.id!=='emergencias_guardia'?'':`<section class="filterbox tab-panel" data-emtab="collection"><h3>Fuentes y cobertura</h3><p class="muted">Configura orígenes, tipos de incidencia y ámbito geográfico.</p><div id="collection-${t.id}" class="empty">Cargando configuración…</div></section>`}
@@ -974,7 +1073,7 @@ function toggleAuditDetail(id){const n=document.getElementById('audit-detail-'+i
 function auditDetailHtml(operation,index){const deliveries=(operation.deliveries||[]).map(d=>`<div class="delivery-card"><strong>${esc(auditTransportLabels[d.transport]||d.transport)} · ${auditResultPill(d.result)}</strong><div class="audit-meta">Destino: ${esc(d.destination||'—')}${d.channel?` · Canal: ${esc(d.channel)}`:''}</div><div class="audit-meta">${esc(new Date(d.timestamp_utc).toLocaleString('es-ES'))}${d.parts!=null?` · Partes: ${esc(d.parts)}`:''}${d.bytes!=null?` · ${esc(d.bytes)} bytes`:''}</div>${d.result_detail?`<div class="audit-meta">Detalle: ${esc(d.result_detail)}</div>`:''}<div style="margin-top:7px;overflow-wrap:anywhere">${esc(d.message||'')}</div></div>`).join('');return `<tr id="audit-detail-${index}" class="audit-detail"><td colspan="6"><div class="audit-meta">Operación: ${esc(operation.operation_id)}${operation.event_id?` · Evento: ${esc(operation.event_id)}`:''}${operation.category?` · Categoría: ${esc(catLabels[operation.category]||operation.category)}`:''}${operation.severity?` · Severidad: ${esc(operation.severity)}`:''}</div><div class="delivery-grid" style="margin-top:10px">${deliveries}</div></td></tr>`}
 async function loadDeliveryAudit(){const body=document.querySelector('#audit-body'),stats=document.querySelector('#audit-stats');if(!body||!stats)return;body.innerHTML='<tr><td colspan="6" class="audit-empty">Cargando actividad…</td></tr>';try{const d=await request('/api/delivery-audit?'+auditQueryString());if(!d.ok)throw Error(d.error||'No se pudo leer el journal');setAuditSelect('#audit-app',d.facets.applications,'Todas las aplicaciones');setAuditSelect('#audit-source',d.facets.sources,'Todas las fuentes');setAuditSelect('#audit-transport',d.facets.transports,'Todos los medios');setAuditSelect('#audit-result',d.facets.results,'Todos los resultados');stats.innerHTML=[['Operaciones',d.summary.total],['Correctas',d.summary.ok],['Parciales',d.summary.partial],['Errores',d.summary.error]].map(x=>`<div class="audit-stat"><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join('');if(!d.operations.length){body.innerHTML='<tr><td colspan="6" class="audit-empty">No hay entregas para estos filtros.</td></tr>';return}body.innerHTML=d.operations.map((o,i)=>{const when=new Date(o.timestamp_utc).toLocaleString('es-ES');return `<tr class="audit-row" onclick="toggleAuditDetail(${i})"><td>${esc(when)}</td><td><strong>${esc(auditAppLabels[o.app]||o.app)}</strong></td><td>${esc(o.source||'—')}</td><td class="audit-message" title="${esc(o.message||'')}">${esc(o.message||'—')}</td><td>${auditChips(o.transports)}</td><td>${auditResultPill(o.result)}</td></tr>${auditDetailHtml(o,i)}`}).join('')}catch(e){body.innerHTML=`<tr><td colspan="6" class="audit-empty">${esc(e.message)}</td></tr>`;stats.innerHTML='<div class="audit-stat"><span>Journal</span><strong>Sin datos</strong></div>'}}
 function exportDeliveryAudit(){window.location='/api/delivery-audit/export.csv?'+auditQueryString()}
-async function load(){loadAutoReply();loadDeliveryAudit();const d=await request('/api/tools');document.querySelector('#tools').innerHTML=d.tools.map(t=>`<article class="card"><div class="row"><h2>${esc(t.name)}</h2><span class="badge ${t.enabled?'on':''}">${t.enabled?'HABILITADA':'DESHABILITADA'}</span></div><p class="sub">${esc(t.description)}</p><div class="actions"><button onclick="toggle('${t.id}',${!t.enabled})">${t.enabled?'Deshabilitar':'Habilitar'}</button><button class="secondary" ${t.enabled?'':'disabled'} onclick="health('${t.id}')">Comprobar salud</button></div><div class="actions">${t.actions.map(a=>`<button class="${a.confirm?'danger':(a.mutating?'':'secondary')}" ${t.enabled?'':'disabled'} onclick="run('${t.id}','${a.id}',${a.confirm},'${esc(a.name)}')">${esc(a.name)}</button>`).join('')}</div>${emergencyTabsHtml(t)}${summaryHtml(t)}${collectionHtml(t)}${channelHtml(t)}${filterHtml(t)}<div class="result" id="r-${t.id}"></div></article>`).join('');if(d.tools.some(t=>t.id==='emergencias_guardia'&&t.enabled)){loadOverview();loadCollection();loadFilters();loadEmergencyChannels()}if(d.tools.some(t=>t.id==='farmacias_guardia'&&t.enabled))loadPharmacyChannels()}
+async function load(){loadAutoReply();loadDeliveryAudit();const d=await request('/api/tools');document.querySelector('#tools').innerHTML=d.tools.map(t=>`<article class="card"><div class="row"><h2>${esc(t.name)}</h2><span class="badge ${t.enabled?'on':''}">${t.enabled?'HABILITADA':'DESHABILITADA'}</span></div><p class="sub">${esc(t.description)}</p><div class="actions"><button onclick="toggle('${t.id}',${!t.enabled})">${t.enabled?'Deshabilitar':'Habilitar'}</button><button class="secondary" ${t.enabled?'':'disabled'} onclick="health('${t.id}')">Comprobar salud</button></div><details class="maintenance-actions"><summary>Operaciones y diagnóstico (${t.actions.length})</summary><div class="actions">${t.actions.map(a=>`<button class="${a.confirm?'danger':(a.mutating?'':'secondary')}" ${t.enabled?'':'disabled'} onclick="run('${t.id}','${a.id}',${a.confirm},'${esc(a.name)}')">${esc(a.name)}</button>`).join('')}</div></details>${emergencyTabsHtml(t)}${summaryHtml(t)}${datexGroupingHtml(t)}${collectionHtml(t)}${channelHtml(t)}${filterHtml(t)}<div class="result" id="r-${t.id}"></div></article>`).join('');if(d.tools.some(t=>t.id==='emergencias_guardia'&&t.enabled)){loadOverview();loadCollection();loadFilters();loadEmergencyChannels()}if(d.tools.some(t=>t.id==='farmacias_guardia'&&t.enabled))loadPharmacyChannels()}
 async function toggle(id,enabled){await request(`/api/tools/${id}/enabled`,{method:'PUT',body:JSON.stringify({enabled})});load()}
 async function loadAutoReply(){const box=document.querySelector('#auto-reply');try{const d=await request('/api/auto-reply'),state=document.querySelector('#auto-reply-state');state.textContent=d.enabled?'ACTIVA':'DESACTIVADA';state.className='badge '+(d.enabled?'on':'');box.innerHTML=`<label><input id="ar-enabled" type="checkbox" ${d.enabled?'checked':''}> Activar respuestas automáticas</label><div class="channel-grid"><label>Texto de respuesta<textarea id="ar-template" rows="3">${esc(d.template)}</textarea></label><label>Canales MeshCore<input id="ar-meshcore" value="${d.meshcore_channels.join(', ')}" placeholder="0, 2, 5"></label><label>Canales Meshtastic<input id="ar-meshtastic" value="${d.meshtastic_channels.join(', ')}" placeholder="0, 1, 3"></label></div><p class="hint">Separa varios canales con comas. Ejemplo: Recibido, {message}</p><button onclick="saveAutoReply()">Guardar respuesta automática</button>`}catch(e){box.textContent=e.message}}
 async function saveAutoReply(){const parse=id=>document.querySelector(id).value.split(',').map(x=>x.trim()).filter(Boolean).map(Number),payload={enabled:document.querySelector('#ar-enabled').checked,template:document.querySelector('#ar-template').value,meshcore_channels:parse('#ar-meshcore'),meshtastic_channels:parse('#ar-meshtastic')};if([...payload.meshcore_channels,...payload.meshtastic_channels].some(x=>!Number.isInteger(x))){toast('Los canales deben ser números enteros',true);return}try{await request('/api/auto-reply',{method:'PUT',body:JSON.stringify(payload)});toast('Respuesta automática guardada');loadAutoReply()}catch(e){toast(e.message,true)}}

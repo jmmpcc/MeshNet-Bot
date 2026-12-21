@@ -17,6 +17,53 @@ Aplicación web independiente para administrar componentes auxiliares de MeshNet
 - paneles de nodos MeshCore cuando la fuente de datos está disponible;
 - protección de operaciones mediante reglas y manifiestos.
 
+## Agrupación DGT (DATEX II) — EMERG-DGT-11
+
+1. Abrir **MeshNet Control** en la red local y habilitar la aplicación Emergencias en el panel.
+2. En **Emergencias → Agrupación DGT**, consultar el estado guardado.
+3. Marcar o desmarcar **Agrupar avisos DGT**, pulsar **Guardar cambio** y confirmar.
+4. El siguiente ciclo de comprobación lee la configuración persistente (normalmente cada dos minutos en Docker). No se reinician los contenedores ni se fuerza una comprobación/envío.
+5. Pulsar **Actualizar estadísticas** después de una recogida DGT correcta.
+
+Las instalaciones nuevas mantienen el modo individual por defecto; se respeta la opción que las instalaciones existentes tengan guardada. El interruptor sólo modifica
+`notifications.incremental.datex_grouping_enabled` de `config.json`. No activa la
+fuente DGT ni los avisos generales, ni cambia áreas, categorías, matriz, rutas,
+transportes, modo sombra o colas. En Docker se opera mediante la API de
+Emergencias ya instalada (contenedor en ejecución, con acceso Docker del usuario del panel),
+sin cambiar permisos del fichero; en systemd se usa la ruta de configuración del panel.
+No editar simultáneamente el mismo fichero mediante CLI y panel.
+
+| Indicador | Interpretación |
+|---|---|
+| Grupos observados | Instantáneas agrupadas observadas por el motor activo |
+| Incidencias agrupadas | IDs de incidencias distintos presentes en esas instantáneas |
+| Referencias entregadas | Instantáneas semánticas registradas como entregadas, incluida la referencia migrada |
+| Pendientes / suspendidos | Grupos en las colas persistidas del motor |
+| Última recogida DGT | Fecha del último éxito de la fuente DGT |
+
+Son datos reales de `state.json`, no métricas acumuladas de transmisiones ni
+confirmaciones de recepción por radio. Se excluye el modo sombra. Si no existen
+datos o no se pueden leer, se indica expresamente en vez de mostrar ceros.
+Al desactivar, el motor restaura pendientes individuales tras una recogida DGT
+válida; en el caso de una entrega parcial puede repetirse algún destino.
+Los avisos de Emergencias permanecen individuales, y las medidas no
+representables conservan su recorrido individual.
+
+La organización visual prioriza aplicaciones, deja las operaciones de
+mantenimiento y diagnóstico en un desplegable y conserva el histórico,
+la respuesta automática y todos los controles anteriores.
+
+Tras actualizar el repositorio, reiniciar únicamente el ControlPanel:
+
+```bash
+sudo systemctl restart meshnet-control-panel.service
+curl -fsS http://127.0.0.1:8790/health
+```
+
+Para validar el estado en la Raspberry, abrir la pestaña, comprobar el valor,
+recargar el navegador y comprobar que permanece. No desactivar una instalación
+productiva sólo para probar: realizar la reversión en una instalación de pruebas.
+
 ## Instalación
 
 ```bash

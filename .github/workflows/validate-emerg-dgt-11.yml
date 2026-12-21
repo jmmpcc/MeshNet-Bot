@@ -1,0 +1,35 @@
+name: Validate EMERG-DGT-11 ControlPanel
+on:
+  pull_request:
+    paths:
+      - 'tools/ControlPanel/**'
+      - 'tools/emergencias_guardia/emergencias/**'
+      - 'tools/emergencias_guardia/tests/test_datex*'
+      - '.github/workflows/validate-emerg-dgt-11.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tools/ControlPanel/requirements.txt pytest
+      - run: python -m compileall -q tools/ControlPanel
+      - run: python -m pytest -q tools/ControlPanel/tests tools/emergencias_guardia/tests/test_datex*
+      - name: Validate full dashboard JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          from fastapi.testclient import TestClient
+          from tools.ControlPanel.control_panel import app
+          response = TestClient(app).get('/')
+          assert response.status_code == 200
+          for i, script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', response.text, re.S)):
+              Path(f'/tmp/meshnet-panel-{i}.js').write_text(script)
+          PY
+          for script in /tmp/meshnet-panel-*.js; do node --check "$script"; done
