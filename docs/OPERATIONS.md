@@ -281,8 +281,15 @@ actualiza el código del host; **no actualiza la imagen del contenedor**.
 4. Si es correcta, recree únicamente el servicio `emergencias-check` con `--no-deps --force-recreate`. No se requiere detener broker, bot, aprs ni farmacias.
 5. Compruebe `BROKER EFECTIVO=broker`, `APRS CONTROL=broker`, la salud de la API y nuevas operaciones en la auditoría. Los registros históricos se conservan.
 
-El `emergencias-check` utiliza red Compose propia; `aprs` y `bot` comparten
-la red del broker. No cambiar `APRS_CTRL_HOST` globalmente en `.env`.
+Los cinco servicios opcionales de Farmacias y Emergencias utilizan red
+Compose propia; aprs y bot comparten la red del broker. No cambie
+`APRS_CTRL_HOST` globalmente. Use `APPS_APRS_CTRL_HOST` (predeterminado: broker).
+Para desplegar la reparación de conectividad, recree los contenedores
+opcionales afectados mediante el actualizador oficial tras publicar
+las imágenes correspondientes, respetando los servicios activos.
+Los pasos anteriores corresponden solo al diagnóstico de emergencias-check.
+Los cambios posteriores de categorías APRS desde el Control Panel
+se guardan en config.json y no requieren recrear Docker.
 Si hay cambios locales, no forzar `git pull`: preservar y revisar cada fichero
 antes de sincronizar. No publicar controles UDP APRS en la LAN.
 
