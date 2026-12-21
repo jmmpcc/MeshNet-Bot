@@ -148,3 +148,94 @@ def format_datex_group(events: list[Event], route: str, change: str,
     url = google_maps_url(first)
     candidate = build(population if message == build(population, "") else "", url)
     return candidate if url and len(candidate.encode("utf-8")) <= max_bytes else message
+
+
+def build_datex_aprs_event(
+    events: list[Event],
+    route: str,
+    change: str,
+) -> Event:
+    """Construye un evento virtual para las salidas APRS.
+
+    Uso:
+        build_datex_aprs_event(members, route, change)
+
+    Parámetros:
+        events: medidas originales del grupo autorizado.
+        route: ruta lógica de notificación.
+        change: nueva, actualización o finalización.
+
+    Conserva categoría, severidad, ámbito e identidad
+    semántica. No modifica los eventos originales ni
+    registra el evento virtual en el inventario DGT.
+    """
+    from .datex_grouping import consolidate_authorized_group
+
+    if not events:
+        raise ValueError("Grupo DATEX vacío")
+
+    if change not in {"new", "updated", "resolved"}:
+        raise ValueError("Cambio DATEX no válido")
+
+    # Reutilizar las comprobaciones del formateador
+    # consolidado antes de construir el evento virtual.
+    if not format_datex_group(events, route, change, 140):
+        raise ValueError("Grupo DATEX no representable")
+
+    first = events[0]
+    group = consolidate_authorized_group(route, events)
+    scope = _scope(first)
+
+    if scope is None:
+        raise ValueError("Ámbito DATEX desconocido")
+
+    start, end = (
+        scope["endpoints"][p]["kilometre"]
+        for p in ("from", "to")
+    )
+
+    directions = {
+        "both": "ambos",
+        "positive": "sentido +",
+        "negative": "sentido -",
+    }
+
+    direction = directions[
+        scope["segment"]["road_directions"][0]
+    ]
+
+    details = sorted({
+        detail
+        for event in events
+        if (detail := _measure(event)) is not None
+    })
+
+    # Copia independiente: nunca alterar los registros DGT.
+    payload = first.to_dict()
+
+    payload.update({
+        "event_id": group["key"],
+        "source_event_id": group["key"],
+        "severity": group["severity"],
+        "status": (
+            "resolved" if change == "resolved"
+            else "active"
+        ),
+        "fingerprint": group["key"],
+        "raw_hash": group["semantic_hash"],
+        "metadata": {
+            **payload.get("metadata", {}),
+            "datex_aprs_group": {
+                "key": group["key"],
+                "change": change,
+                "route": route,
+                "start": start,
+                "end": end,
+                "direction": direction,
+                "details": details,
+                "member_ids": group["event_ids"],
+            },
+        },
+    })
+
+    return Event.from_dict(payload)

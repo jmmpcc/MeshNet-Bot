@@ -1097,7 +1097,14 @@ flujo actual y se completa antes de solicitar APRS.
 
 La aplicación reutiliza las variables existentes `APRS_CTRL_HOST`,
 `APRS_CTRL_PORT`, `APRS_MAX_LEN`, `APRS_CTRL_ACK_TIMEOUT` y `APRS_BOT_PATH`.
-Añada al `.env` propio de Farmacias:
+En Docker, farmacias, farmacias-check y farmacias-daily utilizan `broker`
+por defecto, personalizable con `APPS_APRS_CTRL_HOST` en el .env general.
+La reparación de conectividad no activa emisiones ni cambia los interruptores
+`FARMACIAS_APRS_ENABLED` y `FARMACIAS_APRS_AUTOMATIC`. La matriz de Emergencias
+no administra estas opciones.
+
+Para systemd, añada al .env propio de Farmacias las opciones siguientes;
+en Docker se definen en el .env general:
 
 ```dotenv
 APPS_APRS_ENABLED=0

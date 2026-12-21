@@ -140,14 +140,23 @@ class EmergencyDispatcherTests(unittest.TestCase):
             "APPS_APRS_ENABLED": "1",
             "APPS_APRS_ALLOWED_SOURCES": "emergencias",
             "EMERGENCIAS_APRS_RF_MAX_CHUNKS": "3",
-            "EMERGENCIAS_APRS_RF_COMPACT_MAX_BYTES": "100",
+            "EMERGENCIAS_APRS_RF_COMPACT_MAX_BYTES": "60",
+            "EMERGENCIAS_APRS_TEXT_MAX_CHARS": "67",
             "EMERGENCIAS_APRS_ENABLED": "1",
             "EMERGENCIAS_APRS_RF_ENABLED": "1",
             "EMERGENCIAS_APRS_RF_MIN_LEVEL": "high",
         }
         original = "FINALIZADA · EMERG\n" + ("detalle muy largo " * 20)
+        current = make_event("high")
+        current.municipality = ""
+        current.province = ""
+        current.title = (
+            "Humo visible en las inmediaciones de una masa "
+            "forestal situada junto a la carretera"
+        )
+
         with patch.dict(os.environ, env, clear=True):
-            result = dispatch_secondary_outputs(make_event("high"), original)
+            result = dispatch_secondary_outputs(current, original)
         self.assertTrue(result["aprs_rf"]["ok"])
         self.assertTrue(result["aprs_rf"]["compacted"])
         self.assertEqual(result["aprs_rf"]["original_parts"], 4)
@@ -156,6 +165,25 @@ class EmergencyDispatcherTests(unittest.TestCase):
         self.assertEqual(len(payloads), 3)
         self.assertIn("EMERG INCENDIO", payloads[1])
         self.assertIn('"mode": "aprs"', payloads[2])
+
+        import json
+
+        original_payload = json.loads(payloads[0])
+        compact_payload = json.loads(payloads[1])
+        transmitted_payload = json.loads(payloads[2])
+
+        self.assertLessEqual(len(original_payload["text"]), 67)
+        self.assertLessEqual(len(compact_payload["text"]), 60)
+
+        self.assertLess(
+            len(compact_payload["text"]),
+            len(original_payload["text"]),
+        )
+
+        self.assertEqual(
+            transmitted_payload["text"],
+            compact_payload["text"],
+        )
 
     @patch("tools.emergencias_guardia.emergencias.emergency_dispatcher.socket.socket")
     def test_aprs_rf_never_transmits_if_compact_text_still_exceeds_limit(self, socket_factory):

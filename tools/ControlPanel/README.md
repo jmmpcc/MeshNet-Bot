@@ -182,42 +182,60 @@ sudo ./install_control_panel_service.sh
 sudo systemctl restart meshnet-control-panel.service
 ```
 
-## Matriz de propagación y salidas APRS — v7.0.50
+## Matriz de propagación y salidas APRS
 
-La pestaña **Emergencias → Propagación** conserva las columnas históricas
-**Baja / Media / Alta / Crítica**, que deciden qué combinaciones de categoría y
-severidad pueden propagarse por el transporte Mesh configurado.
+En **Emergencias → Propagación**, Baja/Media/Alta/Crítica conservan las reglas
+Mesh por categoría y severidad. Las columnas APRS-IS y APRS RF autorizan de
+forma independiente categorías de las rutas EMERG, METEO y SERV.
 
-Se añaden dos columnas independientes al final de la misma matriz:
+Al guardar la matriz, se modifica `notifications.secondary_transports` en
+el config.json efectivo: `bot_data/emergencias_guardia/config.json` en Docker,
+o `tools/emergencias_guardia/data/config.json` en systemd, salvo una ubicación
+personalizada. Ejemplo de fragmento (no sustituir el archivo completo):
 
-- **APRS-IS**: autoriza la categoría para el boletín APRS-IS automático;
-- **APRS RF**: autoriza la categoría para la salida APRS por radiofrecuencia.
+```json
+{
+  "notifications": {
+    "secondary_transports": {
+      "aprsis": ["road_closed", "snow"],
+      "aprs_rf": ["road_closed"]
+    }
+  }
+}
+```
 
-Estas columnas no sustituyen al transporte Mesh ni convierten una ruta `SERV` o
-`METEO` en `EMERG`. Las salidas secundarias se siguen evaluando exclusivamente
-cuando el flujo existente ha clasificado el evento en la ruta `emergencias` y
-la entrega Mesh correspondiente se ha completado.
+| Categoría | APRS-IS | APRS RF |
+|---|---|---|
+| Carretera cerrada | Activado | Activado |
+| Nieve | Activado | Desactivado |
 
-Las autorizaciones se guardan en:
+Una lista vacía bloquea ese transporte. Guardar categorías no requiere
+reiniciar Docker: se aplican al volver a cargar la configuración.
 
-```env
-EMERGENCIAS_APRSIS_CATEGORIES=road_closed,traffic_collision
+**Prioridad:** matriz persistente > listas antiguas en el .env >
+comportamiento histórico si tampoco existen las variables.
+Para instalaciones antiguas, las variables siguen siendo compatibles:
+
+```dotenv
+EMERGENCIAS_APRSIS_CATEGORIES=road_closed,snow
 EMERGENCIAS_APRS_RF_CATEGORIES=road_closed
 ```
 
-Cada lista es independiente. Una categoría marcada continúa necesitando superar
-los controles históricos del transporte correspondiente, incluyendo:
+Sin autorizaciones explícitas se conserva la elegibilidad histórica de EMERG;
+METEO y SERV requieren autorización explícita en la columna correspondiente.
+En la primera edición revise ambas columnas antes de guardar: se convierten
+en autorizaciones explícitas. Una selección vacía prevalece sobre el entorno.
 
-```env
-APRSIS_EMERGENCY_BULLETIN_MIN_LEVEL=high
-EMERGENCIAS_APRS_RF_MIN_LEVEL=high
-```
+La matriz no activa el gateway ni rebaja mínimos:
+`APPS_APRS_ENABLED`, `APPS_APRS_ALLOWED_SOURCES`,
+`EMERGENCIAS_APRS_ENABLED`, los interruptores específicos de cada transporte
+y `APRSIS_EMERGENCY_BULLETIN_MIN_LEVEL` /
+`EMERGENCIAS_APRS_RF_MIN_LEVEL` siguen aplicándose.
 
-Por tanto, marcar una categoría nunca rebaja el nivel mínimo. Si una de las
-variables `*_CATEGORIES` todavía no existe, v7.0.50 conserva el comportamiento
-anterior y considera elegibles todas las categorías que ya alcanzaban el
-dispatcher. Si la variable existe con valor vacío, ese transporte secundario no
-autoriza ninguna categoría.
+APRS continúa como entrega secundaria: requiere superar los filtros Mesh y
+que el broker acepte la entrega; no es una cola autónoma si Mesh está
+deshabilitado. Los grupos DATEX II se evalúan una vez por grupo confirmado.
+No se modifica el historial, fuentes ni agrupación al guardar las categorías.
 
 ## Mensajes emitidos — v7.0.48
 

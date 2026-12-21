@@ -7,7 +7,10 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from .emergency_dispatcher import dispatch_secondary_outputs
+from .emergency_dispatcher import (
+    dispatch_secondary_outputs,
+    secondary_outputs_allowed,
+)
 from .formatters import compact_messages
 from .models import Event, SEVERITY_RANK
 from .storage import load_state, save_state
@@ -254,14 +257,21 @@ def send_route(
     })
     save_state(state)
     secondary_outputs = []
-    if route == "emergencias":
-        for event in selected:
+    for event in selected:
+        if secondary_outputs_allowed(route, event, config=config):
             event_message = compact_messages(
                 [event],
                 max_bytes=int(notifications.get("max_bytes", 140)),
                 prefix=ROUTE_PREFIXES[route],
             )[0]
-            secondary_outputs.append(dispatch_secondary_outputs(event, event_message, operation_id=operation_id))
+            secondary_outputs.append(
+                dispatch_secondary_outputs(
+                    event,
+                    event_message,
+                    operation_id=operation_id,
+                    route=route, config=config,
+                )
+            )
     return {
         "sent": True, "route": route, "target": target,
         "events": len(selected), "messages": len(messages), "results": results,
@@ -534,8 +544,13 @@ def _deliver_pending(
                 })
                 report["failed"] += 1
                 break
-            if route == "emergencias":
-                secondary = dispatch_secondary_outputs(event, message, operation_id=operation_id)
+            if secondary_outputs_allowed(route, event, config=config):
+                secondary = dispatch_secondary_outputs(
+                    event,
+                    message,
+                    operation_id=operation_id,
+                    route=route, config=config,
+                )
                 aprs_rf_result = secondary.get("aprs_rf", {})
                 if not aprs_rf_result.get("ok", True):
                     print(

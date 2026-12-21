@@ -17,7 +17,6 @@ on:
       - "tests/test_optional_apps_docker.py"
       - "tests/test_update_meshnet_script.py"
       - "tools/ControlPanel/**"
-      - "tools/ControlPanel/**"
       - ".github/workflows/build-ghcr.yml"
       - ".github/workflows/validate-optional-apps-docker.yml"
   push:
@@ -60,7 +59,9 @@ jobs:
           python -m pip install -r tools/ControlPanel/requirements.txt
 
       - name: Prepare Compose environment
-        run: cp .env_example .env
+        run: |
+          cp .env_example .env
+          touch .env-triple-bridge
 
       - name: Validate Compose without optional profiles
         run: docker compose -f docker-compose.rpi.yml config >/dev/null
@@ -70,9 +71,49 @@ jobs:
           COMPOSE_PROFILES: farmacias,emergencias
         run: docker compose -f docker-compose.rpi.yml config >/dev/null
 
+      - name: Validate optional APRS destinations
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import subprocess
+
+          services = (
+              "farmacias",
+              "farmacias-check",
+              "farmacias-daily",
+              "emergencias",
+              "emergencias-check",
+          )
+          for override, expected in (
+              (None, "broker"),
+              ("gateway-prueba", "gateway-prueba"),
+          ):
+              env = dict(os.environ, APRS_CTRL_HOST="127.0.0.1")
+              env.pop("APPS_APRS_CTRL_HOST", None)
+              if override is not None:
+                  env["APPS_APRS_CTRL_HOST"] = override
+              data = json.loads(subprocess.check_output(
+                  [
+                      "docker", "compose", "-f",
+                      "docker-compose.rpi.yml",
+                      "--profile", "farmacias",
+                      "--profile", "emergencias",
+                      "config", "--format", "json",
+                  ],
+                  env=env, text=True,
+              ))
+              for service in services:
+                  actual = data["services"][service]["environment"]["APRS_CTRL_HOST"]
+                  assert actual == expected, (service, actual)
+                  print(f"PASS: {service}: {actual}")
+          PYTHON
+
       - name: Run regression tests
         run: |
-          python -m pytest -q             tests/test_optional_apps_docker.py             tests/test_update_meshnet_script.py
+          python -m pytest -q \
+            tests/test_optional_apps_docker.py \
+            tests/test_update_meshnet_script.py
 
       - name: Build Farmacias image
         run: docker build -f Dockerfile.farmacias -t meshnet-bot-farmacias:test .

@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
+import subprocess
+import pytest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -127,10 +132,36 @@ def test_dashboard_transform_exposes_two_secondary_matrix_columns():
     assert "UI 2 · v7.0.50" in dashboard
 
 
-def test_controlpanel_filters_persist_independent_aprs_columns(tmp_path, monkeypatch):
+@pytest.mark.parametrize("docker_mode", [False, True])
+def test_controlpanel_filters_persist_independent_aprs_columns(
+    tmp_path, monkeypatch, docker_mode
+):
     """GET/PUT reutilizan la matriz histórica y guardan solo las listas APRS nuevas."""
     env_file = tmp_path / "emergencias.env"
     monkeypatch.setattr(web_admin, "EMERGENCIAS_ENV_FILE", env_file)
+    monkeypatch.setattr(web_admin, "EMERGENCIAS_DOCKER_MODE", docker_mode)
+    monkeypatch.setattr(web_admin, "DASHBOARD", web_admin.DASHBOARD)
+
+    config_file = tmp_path / "config.json"
+    initial_config = {
+        "notifications": {
+            "enabled": True,
+            "incremental": {
+                "datex_grouping_enabled": True,
+            },
+        },
+        "sources": {"dgt_datex": {"enabled": True}},
+    }
+
+    config_file.write_text(
+        json.dumps(initial_config),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        web_admin, "EMERGENCIAS_CONFIG_FILE",
+        tmp_path / "wrong.json" if docker_mode else config_file,
+    )
 
     current_rules = {
         "low": [],
@@ -141,6 +172,33 @@ def test_controlpanel_filters_persist_independent_aprs_columns(tmp_path, monkeyp
 
     def fake_execute(action):
         argv = list(action.argv)
+
+        if action.id == "aprs_propagation":
+            assert docker_mode
+            assert argv[:2] == ["docker", "compose"]
+
+            position = argv.index("-c")
+
+            env = dict(
+                os.environ,
+                EMERGENCIAS_DATA_DIR=str(tmp_path),
+                EMERGENCIAS_CONFIG_FILE=str(config_file),
+            )
+
+            completed = subprocess.run(
+                [sys.executable, *argv[position:]],
+                cwd=web_admin.REPO_DIR,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+            return {
+                "ok": True,
+                "data": json.loads(completed.stdout),
+            }
+
         if action.id != "emergency_filters":
             return {"ok": True, "returncode": 0, "stdout": "", "stderr": "", "data": {}}
         if argv[-2:] == ["filters", "show"]:
@@ -204,10 +262,266 @@ def test_controlpanel_filters_persist_independent_aprs_columns(tmp_path, monkeyp
         "aprsis": ["road_closed", "traffic_collision"],
         "aprs_rf": ["road_closed"],
     }
-    text = env_file.read_text(encoding="utf-8")
-    assert "EMERGENCIAS_APRSIS_CATEGORIES=road_closed,traffic_collision" in text
-    assert "EMERGENCIAS_APRS_RF_CATEGORIES=road_closed" in text
+    persisted = json.loads(config_file.read_text(encoding="utf-8"))
+
+    assert persisted["notifications"]["secondary_transports"] == (
+        saved.json()["secondary_transports"]
+    )
+
+    assert persisted["notifications"]["incremental"] == (
+        initial_config["notifications"]["incremental"]
+    )
+    assert persisted["sources"] == initial_config["sources"]
+
+    assert not env_file.exists()
+    assert not (tmp_path / "wrong.json").exists()
+
+    # Simular un entorno historico contradictorio.
+    legacy = (
+        "EMERGENCIAS_APRSIS_CATEGORIES=wildfire\\n"
+        "EMERGENCIAS_APRS_RF_CATEGORIES=wildfire\\n"
+    )
+
+    env_file.write_text(legacy, encoding="utf-8")
+
+    assert client.get(
+        "/api/emergencias/filters"
+    ).json()["secondary_transports"] == (
+        saved.json()["secondary_transports"]
+    )
+
+    assert env_file.read_text(encoding="utf-8") == legacy
 
     after = client.get("/api/emergencias/filters")
     assert after.status_code == 200
     assert after.json()["secondary_transports"] == saved.json()["secondary_transports"]
+
+
+
+@pytest.mark.parametrize("route,category", [
+    ("emergencias", "road_closed"),
+    ("meteo", "snow"),
+    ("servicios", "lane_closed"),
+])
+@pytest.mark.parametrize("enable_is,enable_rf", [
+    (True, True),
+    (True, False),
+    (False, True),
+    (False, False),
+])
+def test_persistent_matrix_transport_independence(
+    monkeypatch, route, category, enable_is, enable_rf
+):
+    """Verifica las cuatro combinaciones para cada ruta."""
+
+    enable_aprs(monkeypatch)
+
+    # Contradiccion deliberada entre entorno y matriz.
+    monkeypatch.setenv(
+        "EMERGENCIAS_APRSIS_CATEGORIES",
+        "" if enable_is else category,
+    )
+    monkeypatch.setenv(
+        "EMERGENCIAS_APRS_RF_CATEGORIES",
+        "" if enable_rf else category,
+    )
+
+    config = {
+        "notifications": {
+            "secondary_transports": {
+                "aprsis": [category] if enable_is else [],
+                "aprs_rf": [category] if enable_rf else [],
+            },
+        },
+    }
+
+    current = event(category)
+
+    expected = (
+        route == "emergencias" or enable_is or enable_rf
+    )
+
+    assert dispatcher.secondary_outputs_allowed(
+        route, current, config
+    ) == expected
+
+    with (
+        patch.object(dispatcher.socket, "socket") as factory,
+        patch.object(dispatcher, "audit_delivery"),
+        patch.object(
+            dispatcher, "_voice_result",
+            return_value={"ok": True, "sent": False},
+        ) as voice
+    ):
+        client = factory.return_value.__enter__.return_value
+
+        client.recvfrom.return_value = (
+            b'{"ok":true,"sent":true,"parts":1}',
+            ("127.0.0.1", 9464),
+        )
+
+        result = dispatcher.dispatch_secondary_outputs(
+            current,
+            "Prueba APRS simulada",
+            route=route,
+            config=config,
+        )
+
+        assert bool(result["aprs_rf"]["sent"]) == enable_rf
+        assert bool(result["aprsis_bulletin"]["sent"]) == enable_is
+
+        modes = [
+            json.loads(call.args[0].decode("utf-8"))["mode"]
+            for call in client.sendto.call_args_list
+        ]
+
+        expected_modes = []
+
+        if enable_rf:
+            expected_modes.extend(["aprs_preview", "aprs"])
+
+        if enable_is:
+            expected_modes.append("aprsis_emergency_bulletin")
+
+        assert modes == expected_modes
+
+        if route == "emergencias":
+            voice.assert_called_once()
+        else:
+            voice.assert_not_called()
+
+
+def test_persistent_matrix_respects_global_disablement(monkeypatch):
+    """La matriz no activa un gateway deshabilitado globalmente."""
+
+    enable_aprs(monkeypatch)
+    monkeypatch.setenv("APPS_APRS_ENABLED", "0")
+
+    config = {
+        "notifications": {
+            "secondary_transports": {
+                "aprsis": ["snow"],
+                "aprs_rf": ["snow"],
+            },
+        },
+    }
+
+    with (
+        patch.object(dispatcher.socket, "socket") as factory,
+        patch.object(dispatcher, "audit_delivery")
+    ):
+        result = dispatcher.dispatch_secondary_outputs(
+            event("snow"), "Prueba",
+            route="meteo", config=config,
+        )
+
+        assert not result["aprs_rf"]["sent"]
+        assert not result["aprsis_bulletin"]["sent"]
+        factory.assert_not_called()
+
+
+def test_persistent_matrix_respects_minimum_severity(monkeypatch):
+    """Una categoria activada no altera el MIN_LEVEL."""
+
+    enable_aprs(monkeypatch)
+
+    config = {
+        "notifications": {
+            "secondary_transports": {
+                "aprsis": ["snow"],
+                "aprs_rf": ["snow"],
+            },
+        },
+    }
+
+    current = event("snow", severity="medium")
+
+    with (
+        patch.object(dispatcher.socket, "socket") as factory,
+        patch.object(dispatcher, "audit_delivery")
+    ):
+        result = dispatcher.dispatch_secondary_outputs(
+            current, "Prueba",
+            route="meteo", config=config,
+        )
+
+        assert result["aprs_rf"]["reason"] == (
+            "severity_below_threshold"
+        )
+        assert result["aprsis_bulletin"]["reason"] == (
+            "severity_below_threshold"
+        )
+        factory.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [
+    None, [], {}, "incorrecto",
+    {"aprsis": True, "aprs_rf": "snow"},
+])
+def test_malformed_persistent_matrix_blocks_aprs(monkeypatch, invalid):
+    """Una matriz invalida no recupera permisos antiguos."""
+
+    enable_aprs(monkeypatch)
+
+    monkeypatch.setenv(
+        "EMERGENCIAS_APRSIS_CATEGORIES", "snow"
+    )
+    monkeypatch.setenv(
+        "EMERGENCIAS_APRS_RF_CATEGORIES", "snow"
+    )
+
+    config = {
+        "notifications": {
+            "secondary_transports": invalid,
+        },
+    }
+
+    with (
+        patch.object(dispatcher.socket, "socket") as factory,
+        patch.object(dispatcher, "audit_delivery")
+    ):
+        result = dispatcher.dispatch_secondary_outputs(
+            event("snow"), "Prueba",
+            route="meteo", config=config,
+        )
+
+        assert not result["aprs_rf"]["sent"]
+        assert not result["aprsis_bulletin"]["sent"]
+        factory.assert_not_called()
+
+
+def test_persistent_empty_matrix_and_legacy_fallback(tmp_path):
+    """Diferencia ausencia de configuracion de columnas vacias."""
+
+    from tools.ControlPanel.aprs_propagation_control import (
+        propagation_matrix,
+    )
+
+    config_path = tmp_path / "config.json"
+
+    config_path.write_text(
+        json.dumps({
+            "notifications": {"enabled": True},
+            "other": {"preserved": True},
+        }),
+        encoding="utf-8",
+    )
+
+    before = config_path.read_bytes()
+
+    assert propagation_matrix(config_path)["configured"] is False
+    assert config_path.read_bytes() == before
+
+    empty = {"aprsis": [], "aprs_rf": []}
+
+    assert propagation_matrix(config_path, empty) == {
+        "configured": True,
+        "matrix": empty,
+    }
+
+    assert propagation_matrix(config_path)["matrix"] == empty
+
+    final = json.loads(config_path.read_text(encoding="utf-8"))
+
+    assert final["notifications"]["enabled"] is True
+    assert final["other"]["preserved"] is True

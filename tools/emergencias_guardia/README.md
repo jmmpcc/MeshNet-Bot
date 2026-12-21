@@ -366,6 +366,29 @@ v7.0.43 no modifica el comportamiento validado en v7.0.42: los estados
 terminales `resolved`, `cancelled`, `expired` y `closed` pueden omitir únicamente
 el `MIN_INTERVAL` de boletines APRS-IS, manteniendo la deduplicación.
 
+### Matriz de propagación y DATEX II
+
+La [matriz del Control Panel](../ControlPanel/README.md#matriz-de-propagación-y-salidas-aprs)
+guarda las categorías de APRS-IS y APRS RF por separado en
+`notifications.secondary_transports`. Prevalece sobre las variables históricas
+del .env y se aplica al volver a cargar config.json, sin reiniciar Docker.
+Se conservan los interruptores generales, mínimos de severidad y aceptación Mesh.
+
+Un grupo DATEX II confirmado por Mesh produce una evaluación APRS por grupo
+y cambio semántico. Ejemplos:
+
+```text
+DGT NUEVA RESTR VIAL N-260 km 470-480 ambos | pesados y buses
+DGT FIN RESTR VIAL N-260 km 470-480 ambos | pesados y buses
+DGT NUEVA NIEVE N-260 km 470-480 ambos | 3 medidas
+DGT FIN NIEVE N-260 km 470-480 ambos | 3 medidas
+```
+
+Los textos APRS clásicos se limitan a 67 caracteres; si no caben todas las
+medidas se utiliza un resumen conservador. No se convierte una restricción
+selectiva en un cierre general. Los mensajes Mesh y el inventario original
+DGT permanecen sin cambios.
+
 ## systemd legacy
 
 Esta sección aplica únicamente a instalaciones antiguas que todavía no han migrado a Docker.

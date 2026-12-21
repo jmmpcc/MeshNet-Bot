@@ -157,6 +157,7 @@ services:
     env_file:
       - .env
     environment:
+      APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
       FARMACIAS_DATA_DIR: /app/bot_data/farmacias_guardia
       FARMACIAS_API_HOST: 0.0.0.0
       FARMACIAS_COMMAND_LISTENER_ENABLED: "0"
@@ -180,6 +181,7 @@ services:
     env_file:
       - .env
     environment:
+      APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
       FARMACIAS_DATA_DIR: /app/bot_data/farmacias_guardia
       BROKER_CTRL_HOST: broker
     volumes:
@@ -198,6 +200,7 @@ services:
     env_file:
       - .env
     environment:
+      APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
       FARMACIAS_DATA_DIR: /app/bot_data/farmacias_guardia
       BROKER_CTRL_HOST: broker
     volumes:
@@ -221,6 +224,7 @@ services:
     env_file:
       - .env
     environment:
+      APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
       EMERGENCIAS_DATA_DIR: /app/bot_data/emergencias_guardia
       EMERGENCIAS_API_HOST: 0.0.0.0
     ports:
@@ -244,7 +248,7 @@ services:
       EMERGENCIAS_DATA_DIR: /app/bot_data/emergencias_guardia
       BROKER_CTRL_HOST: broker
       # El gateway APRS comparte la red del broker; localhost apunta al check.
-      APRS_CTRL_HOST: broker
+      APRS_CTRL_HOST: ${APPS_APRS_CTRL_HOST:-broker}
     volumes:
       - ./bot_data:/app/bot_data:rw
     entrypoint: ["/usr/local/bin/entrypoint_emergencias_check.sh"]

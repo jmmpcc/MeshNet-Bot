@@ -11,7 +11,14 @@ import hashlib
 import json
 import time
 
-from .datex_formatters import format_datex_group
+from .datex_formatters import (
+    format_datex_group,
+    build_datex_aprs_event,
+)
+from .emergency_dispatcher import (
+    dispatch_secondary_outputs,
+    secondary_outputs_allowed,
+)
 from .datex_grouping import notification_group_key, consolidate_authorized_group
 from .datex_incremental import TERMINAL, plan_datex_changes, acknowledge_datex_change, retry_datex_change
 from .models import Event
@@ -233,6 +240,52 @@ def deliver_datex_groups(root: dict, legacy: dict, events: list[Event],
                                         if owner != key}
             report["sent"] += 1
             persist()
+
+            # Una sola operación secundaria por grupo.
+            # Las autorizaciones APRS son independientes
+            # y la voz RF conserva su ámbito histórico.
+            if secondary_outputs_allowed(route, members[0], config=config):
+                try:
+                    aprs_event = build_datex_aprs_event(
+                        members,
+                        route,
+                        change,
+                    )
+
+                    secondary = dispatch_secondary_outputs(
+                        aprs_event,
+                        message,
+                        operation_id=operation,
+                        route=route, config=config,
+                    )
+
+                    for transport in (
+                        "aprs_rf",
+                        "aprsis_bulletin",
+                    ):
+                        response = secondary.get(
+                            transport, {}
+                        )
+
+                        if not response.get("ok", True):
+                            print(
+                                "[emergencias] DATEX "
+                                f"{transport} WARN "
+                                f"group={key}: "
+                                f"{response.get('reason', 'error')}",
+                                flush=True,
+                            )
+
+                except Exception as exc:
+                    # La entrega Mesh ya está confirmada.
+                    # No provocar retransmisiones por APRS.
+                    print(
+                        "[emergencias] DATEX APRS WARN "
+                        f"group={key}: "
+                        f"{type(exc).__name__}",
+                        flush=True,
+                    )
+
     return report
 
 
