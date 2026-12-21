@@ -151,7 +151,7 @@ def consolidate_authorized_group(route: str, events: Iterable[Event]) -> dict:
             "expected_end": event.expected_end,
             "metadata": {
                 name: value for name, value in event.metadata.items()
-                if name not in {"datex_record_version"}
+                if name not in {"datex_record_version", "missing_fetches"}
             },
         }
         encoded = encode(measure)

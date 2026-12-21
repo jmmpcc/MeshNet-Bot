@@ -275,6 +275,8 @@ def process_incremental(
     events: list[Event],
     config: dict[str, Any],
     now: datetime | None = None,
+    *,
+    datex_source_ok: bool = False,
 ) -> dict[str, Any]:
     """Detecta cambios, mantiene un spool y envía únicamente elementos debidos."""
     now = now or datetime.now(timezone.utc)
@@ -298,6 +300,23 @@ def process_incremental(
         "failed": 0,
         "pending": len(pending),
     }
+
+    # Bloque B: simulación optativa, aislada de la cola y de los envíos reales.
+    # No se activa por defecto ni se marca ninguna entrega agrupada como enviada.
+    if config["notifications"]["incremental"].get("datex_grouping_shadow") is True:
+        from .datex_incremental import plan_datex_changes
+
+        try:
+            grouped_state, grouped_report = plan_datex_changes(
+                notification_root.get("datex_grouping_shadow", {}),
+                incremental, events, config, now,
+                source_ok=datex_source_ok,
+            )
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            report["datex_grouping_shadow"] = {"mode": "shadow", "error": type(exc).__name__}
+        else:
+            notification_root["datex_grouping_shadow"] = grouped_state
+            report["datex_grouping_shadow"] = grouped_report
 
     current_routes = {
         event.event_id: route_event(event, config)
