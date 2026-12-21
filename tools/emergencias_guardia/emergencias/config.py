@@ -135,7 +135,13 @@ def _merge(default: Any, supplied: Any) -> Any:
     return supplied
 
 
-def atomic_write_json(path: Path, data: Any) -> None:
+def atomic_write_json(
+    path: Path, data: Any, *, shared_data_dir: Path | None = None
+) -> None:
+    """Escribe JSON atomicamente; shared_data_dir identifica el directorio
+    autorizado por el llamante cuando difiere de DATA_DIR (ControlPanel).
+    Por defecto conserva el comportamiento de los recolectores.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -149,7 +155,7 @@ def atomic_write_json(path: Path, data: Any) -> None:
         # mkstemp crea ficheros 0600; ajustar ANTES de os.replace garantiza
         # permisos persistentes en cada escritura atomica, desde Docker o host.
         # Los demas ficheros permanecen privados (0600).
-        if path.parent == DATA_DIR and path.name in {"current.json", "state.json", "config.json"}:
+        if path.parent.resolve() == (shared_data_dir if shared_data_dir is not None else DATA_DIR).resolve() and path.name in {"current.json", "state.json", "config.json"}:
             directory_gid = path.parent.stat().st_gid
             if os.stat(temp_name).st_gid != directory_gid:
                 os.chown(temp_name, -1, directory_gid)
