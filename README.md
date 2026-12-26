@@ -480,3 +480,7 @@ python3 -m pytest -q
 ## Licencia
 
 Consulte [LICENSE](LICENSE).
+
+## Gobernanza y continuidad del desarrollo
+
+Para actuaciones de ingeniería, consultar [AGENTS.md](AGENTS.md), [instrucciones maestras](INSTRUCCIONES_MAESTRAS.md), [hoja técnica](docs/HOJA_RUTA_TECNICA.md) y [ROADMAP](docs/governance/ROADMAP.md). Estas referencias complementan la guía operativa y no sustituyen el historial ni la precedencia documental vigente. Las pruebas requieren aislamiento conforme a [TESTING](docs/governance/TESTING.md); no ejecutar pruebas con transportes reales.
