@@ -1,0 +1,16 @@
+# Hoja de ruta técnica — registro de evolución
+
+Este registro complementa, sin sustituir ni reescribir, [Historial_Versiones.md](Historial_Versiones.md), changelogs y documentos específicos de fase. El estado de continuidad se mantiene en [ROADMAP](governance/ROADMAP.md); las evidencias en [TRAZABILIDAD](governance/TRAZABILIDAD.md).
+
+## 2026-12-26 — línea base GOV-00
+
+- Base remota auditada: `9c5a86d4ad4499f8efdeaa5bc7db245687d75b29` (main, PR #225, permisos Emergencias).
+- Release v7.0.60: anterior al PR #225; no acredita el despliegue actual.
+- DATEX II y APRS-PROP integrados; consultar [EMERG_DGT_06.md](EMERG_DGT_06.md) y PR #224/#225 para evidencias específicas.
+- PR #220 Farmacias y #216 TRACE/SNR permanecen independientes, pendientes. Issue #116 requiere contraste con Mobile API.
+- GOV-01A/B: propuesta documental para rama feature/governance-01; aceptación pendiente. Sin cambios de runtime. Reversión: descartar la rama antes de fusionar o revertir exclusivamente el cambio documental tras autorización.
+- Siguiente bloque: completar GOV-01C y revisar el PR Draft autorizado; no fusionar con gates pendientes. No iniciar desarrollo funcional ni despliegue por esta anotación.
+
+## Registro para futuras actuaciones
+
+Fecha; fase; rama y commit real; requisito; alcance y archivos; compatibilidad; entorno y pruebas con resultados; seguridad; riesgos; reversión; aceptación y siguiente bloque. No completar retrospectivamente datos desconocidos.
