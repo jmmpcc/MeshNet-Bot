@@ -20,3 +20,20 @@ Los PR [#220](https://github.com/jmmpcc/MeshNet-Bot/pull/220) y [#216](https://g
 ## GOV-01A/B/C/D — propuesta documental
 
 Base revalidada mediante API GitHub; árbol completo no truncado y referencias existentes comprobadas. Revisados disparadores de 14 workflows: los nueve archivos Markdown previstos no coinciden con sus filtros automáticos en la rama documental. Regresión Python y Compose: NOT RUN, clon aislado no disponible. GOV-01C permanece parcial; el propietario autorizó crear PR Draft, no fusionar. El commit y PR reales se identifican mediante Git y la ficha del PR; no se atribuye aceptación funcional ni despliegue.
+
+## GOV-01D-FIX01 — cierre efectivo (2026-12-26)
+
+| Control | Evidencia / resultado |
+|---|---|
+| Fusión documental | [PR #226](https://github.com/jmmpcc/MeshNet-Bot/pull/226), PASS |
+| HEAD remoto | `e2005b0c77132728b06f555fb14592cbaa6a46a8`, confirmado mediante API GitHub |
+| Diff | 9 Markdown, 154 inserciones, 0 eliminaciones; PASS |
+| Referencias internas nuevas | 33/33 PASS |
+| Sincronización local | PASS según salida de terminal aportada por el propietario; fast-forward, HEAD y origin/main coincidentes |
+| Documentos locales | 8/8 PASS |
+| Inventario de cambios locales | PASS; comparación de estado Git, no hash del contenido |
+| Regresión Python / Compose | NOT RUN; excepción expresa del propietario para fusión documental |
+| Workflows tras fusión | 0 observados en consulta posterior; no certifica ausencia futura |
+| Producción / validación física | NOT RUN |
+
+La autorización posterior de fusión sustituye la restricción de no fusionar de la anotación histórica anterior únicamente para PR #226. GOV-01 documental completado, GOV-02 vigente. GOV-02A consolida este registro; no modifica código, servicios, configuración ni datos. CI-01A es el siguiente bloque propuesto, pendiente de decisión del propietario sobre el orden técnico.
