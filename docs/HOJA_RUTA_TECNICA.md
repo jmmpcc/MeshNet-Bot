@@ -14,3 +14,11 @@ Este registro complementa, sin sustituir ni reescribir, [Historial_Versiones.md]
 ## Registro para futuras actuaciones
 
 Fecha; fase; rama y commit real; requisito; alcance y archivos; compatibilidad; entorno y pruebas con resultados; seguridad; riesgos; reversión; aceptación y siguiente bloque. No completar retrospectivamente datos desconocidos.
+
+## 2026-12-26 — cierre GOV-01D-FIX01
+
+- PR [#226](https://github.com/jmmpcc/MeshNet-Bot/pull/226) fusionado en main: `e2005b0c77132728b06f555fb14592cbaa6a46a8`.
+- Sincronización local reportada por el propietario: fast-forward desde 9c5a86d, HEAD y origin/main coincidentes, ocho documentos presentes, nueve archivos Markdown y 154 inserciones, sin solapamientos. Inventario de cambios locales conservado; no se verificó criptográficamente su contenido.
+- Validación documental PASS. Regresión Python y Compose NOT RUN, excepción expresa limitada a esta fusión documental. No acredita aceptación funcional ni despliegue.
+- GOV-01 documental completado; GOV-02 vigente. GOV-B01 resuelto. Los restantes bloqueos se mantienen salvo la evidencia de sincronización Git local de GOV-B10; producción no verificada.
+- GOV-02A registra este cierre sin cambios de runtime. Siguiente bloque propuesto: CI-01A, diagnóstico de ControlPanel, sujeto a autorización del propietario conforme al ROADMAP. Reversión: revertir únicamente el cambio documental autorizado.
