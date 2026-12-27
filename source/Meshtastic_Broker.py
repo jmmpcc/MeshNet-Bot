@@ -1116,6 +1116,114 @@ def _meshcore_alias_key(value: str) -> str:
     normalized = re.sub(r"[-_]+", " ", normalized)
     return re.sub(r"\s+", " ", normalized).strip()
 
+MC_ADVERT_LOCAL_COOLDOWN = 60
+MC_ADVERT_FLOOD_COOLDOWN = 300
+MC_ADVERT_REQUEST_TIMEOUT = 7.0
+
+
+class AdvertController:
+    """Una solicitud por vez, sin reintentos ni nueva sesión de radio."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._last_attempt = None
+        self._last_flood = None
+        self._inflight = False
+        self._last_mode = None
+        self._last_result = None
+
+    def _remaining(self, mode, now):
+        import math
+
+        delays = [0]
+        if self._last_attempt is not None:
+            delays.append(MC_ADVERT_LOCAL_COOLDOWN - (now - self._last_attempt))
+        if mode == "flood" and self._last_flood is not None:
+            delays.append(MC_ADVERT_FLOOD_COOLDOWN - (now - self._last_flood))
+        return math.ceil(max(delays))
+
+    def status(self):
+        with self._lock:
+            now = time.monotonic()
+            return {
+                "ok": True, "last_mode": self._last_mode,
+                "last_result": self._last_result, "inflight": self._inflight,
+                "local_retry_after": self._remaining("local", now),
+                "flood_retry_after": self._remaining("flood", now),
+            }
+
+    def request(self, engine, mode, ok_type):
+        if mode == "status":
+            return self.status()
+        if mode not in ("local", "flood"):
+            return {"ok": False, "error": "invalid_mode"}
+        mc, loop = engine._mc, engine._loop
+        if mc is None or loop is None or not loop.is_running() or not engine._connected:
+            return {"ok": False, "error": "meshcore_not_connected"}
+        send = getattr(getattr(mc, "commands", None), "send_advert", None)
+        if ok_type is None or not callable(send):
+            return {"ok": False, "error": "advert_unavailable"}
+
+        with self._lock:
+            now = time.monotonic()
+            if self._inflight:
+                return {"ok": False, "error": "advert_busy"}
+            delay = self._remaining(mode, now)
+            if delay:
+                return {"ok": False, "error": "advert_cooldown", "retry_after": delay}
+            self._inflight = True
+            self._last_attempt = now
+            if mode == "flood":
+                self._last_flood = now
+            self._last_mode = mode
+            self._last_result = "pending"
+
+        async def submit():
+            # No enviar desde una sesión sustituida durante una reconexión.
+            if engine._mc is not mc or engine._loop is not loop or not engine._connected:
+                return "meshcore_not_connected"
+            event = await send(flood=(mode == "flood"))
+            return "accepted" if getattr(event, "type", None) == ok_type else "advert_rejected"
+
+        coro = submit()
+        future = None
+        outcome = "advert_unknown"
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, loop)
+            outcome = future.result(timeout=MC_ADVERT_REQUEST_TIMEOUT)
+        except TimeoutError:
+            # La radio podría haber aceptado la orden: nunca repetirla.
+            if future is not None:
+                future.cancel()
+        except Exception:
+            if future is None:
+                coro.close()
+        finally:
+            with self._lock:
+                self._last_result = outcome
+                self._inflight = False
+
+        print(f"[meshcore-advert] mode={mode} result={outcome}", flush=True)
+        if outcome == "accepted":
+            return {"ok": True, "mode": mode, "accepted": True}
+        return {"ok": False, "error": outcome}
+
+
+def handle_advert_control(engine, params, addr, ok_type):
+    """El único cliente permitido es el control local del namespace del Broker."""
+    if not isinstance(addr, tuple) or not addr or addr[0] != "127.0.0.1":
+        return {"ok": False, "error": "advert_local_only"}
+    if not isinstance(params, dict) or set(params) != {"mode"}:
+        return {"ok": False, "error": "invalid_mode"}
+    mode = params["mode"]
+    if mode not in ("local", "flood", "status"):
+        return {"ok": False, "error": "invalid_mode"}
+    controller = getattr(engine, "_advert_controller", None)
+    if controller is None:
+        return {"ok": False, "error": "meshcore_disabled"}
+    return controller.request(engine, mode, ok_type)
+
+
 class MeshCoreEmbeddedBridge:
     """
     Pasarela MeshCore embebida en el broker.
@@ -1169,6 +1277,7 @@ class MeshCoreEmbeddedBridge:
         self._loop = None
         self._tx_q = None
         self._mc = None
+        self._advert_controller = AdvertController()
         # Cola persistente entre sesiones para no perder TX durante reconexiones:
         # - retries explícitos
         # - mensajes pendientes al romper una sesión
@@ -8345,6 +8454,14 @@ class _BacklogServer(threading.Thread):
                 except Exception as e:
                     resp = {"ok": False, "error": f"meshcore_send_failed: {type(e).__name__}: {e}"}
 
+                conn.sendall((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
+                return
+
+            elif cmd == "MESHCORE_ADVERT":
+                resp = handle_advert_control(
+                    globals().get("MESHCORE_ENGINE"), params, addr,
+                    getattr(globals().get("_MCEventType"), "OK", None),
+                )
                 conn.sendall((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
                 return
 

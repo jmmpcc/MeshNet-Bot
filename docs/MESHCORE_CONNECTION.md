@@ -188,3 +188,41 @@ MESHCORE_SERIAL_BAUD=115200
 El código selecciona exclusivamente el bloque correspondiente al valor de
 `MESHCORE_MODE`. Esto evita tener que reescribir el `.env` al alternar entre un
 nodo de red y un nodo conectado físicamente al host.
+
+## Anuncio manual del nodo desde Telegram
+
+El comando `/mc_advert` anuncia exclusivamente la identidad del Companion que
+ya utiliza el Broker. Usa `meshcore==2.3.17` y la API nativa
+`commands.send_advert(flood=False/True)`, sin una segunda conexión a la radio.
+
+- `/mc_advert`: menú Zero Hop (local) o Flood (propagado por repetidores).
+- `/mc_advert local` y `/mc_advert flood`: abren una confirmación, no transmiten por sí solos.
+- `/mc_advert estado`: último resultado y tiempos de espera, sin transmisión.
+- `/mc_advert ayuda`: sintaxis.
+
+Solo administradores incluidos en ADMIN_IDS, en chat privado. La confirmación
+caduca a los 60 segundos, es de un solo uso y permite cancelar. El Broker limita
+a una solicitud cada 60 segundos y a un Flood cada 300 segundos, como mínimo;
+mantiene también una sola solicitud en curso. Los límites y el estado son
+volátiles, se reinician al reiniciar el proceso. No se programan anuncios,
+no se reintentan y no se cambia la política de ubicación del dispositivo.
+El anuncio puede incluir información pública de identidad y posición según
+esa política. Una aceptación de la orden no demuestra la recepción RF.
+
+Contrato aditivo de control TCP: `{"cmd":"MESHCORE_ADVERT","params":{"mode":"local"}}`
+(modos exactos `local`, `flood`, `status`). Se admite únicamente el peer
+`127.0.0.1` dentro del namespace del Broker; el Bot debe usar ese host de
+control (valor habitual en Docker compartido). El control local confía en los
+procesos del mismo namespace; la autorización por ADMIN_IDS se aplica en
+Telegram y no constituye autenticación criptográfica del socket. No se amplía
+el acceso remoto ni se altera la política de los comandos ya existentes.
+El resultado de escritura es `ok=true, accepted=true, mode` únicamente ante
+EventType.OK; un timeout o excepción se informa como resultado incierto.
+Errores: invalid_mode, advert_local_only, meshcore_disabled,
+meshcore_not_connected, advert_unavailable, advert_busy, advert_cooldown
+(con retry_after), advert_rejected y advert_unknown. El estado incluye
+last_mode, last_result, inflight y los tiempos de espera por modo, en segundos.
+
+No altera canales, mensajes, contactos, rutas, ACK, colas, Farmacias,
+Emergencias, APRS, configuración, dependencias ni firmware. Para revertir,
+revertir el commit de esta extensión y reconstruir Bot y Broker coordinadamente.

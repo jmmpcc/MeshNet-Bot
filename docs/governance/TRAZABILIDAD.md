@@ -37,3 +37,30 @@ Base revalidada mediante API GitHub; árbol completo no truncado y referencias e
 | Producción / validación física | NOT RUN |
 
 La autorización posterior de fusión sustituye la restricción de no fusionar de la anotación histórica anterior únicamente para PR #226. GOV-01 documental completado, GOV-02 vigente. GOV-02A consolida este registro; no modifica código, servicios, configuración ni datos. CI-01A es el siguiente bloque propuesto, pendiente de decisión del propietario sobre el orden técnico.
+
+## MC-ADVERT — evidencia 2026-12-27
+
+Base `3557d006d3396c1c3a41bf2ac2e4f15df5444e6b`, rama `feature/meshcore-advert-telegram`.
+Contratos SDK: MeshCore 2.3.17, API send_advert; no cambios en dependencias.
+Pruebas con Python 3.13.3 en Windows: `python -I -S tests/test_meshcore_advert.py -v`
+20/20 PASS, más 28/28 regresiones dirigidas (contactos, rutas RX, chunks TX,
+comando enviar y UI MeshCore; la prueba RX asíncrona se ejercitó mediante
+su corrutina sintética sin loop real para impedir la apertura del socketpair
+interno de asyncio). El primer intento del runner de regresión bloqueó ese
+socket; no se relajó el aislamiento. Broker/Bot no importados para ejecución;
+sockets y subprocess bloqueados, datos y eventos sintéticos. Compilación
+de los dos fuentes completos PASS. Suite integral, SDK real, Compose y builds:
+NOT RUN. Producción sin intervención. No se certifica recepción por RF;
+no se realiza ninguna emisión de prueba. Ver contrato en
+[MESHCORE_CONNECTION](../MESHCORE_CONNECTION.md). Los PR existentes y bloqueos
+de gobernanza no se cierran ni se mezclan.
+
+### MC-ADVERT-04 — evidencia Linux del propietario
+
+PR #228, código `265bd3994bd1fb8886661c3bb4f9d1e28772108e`: 48 pruebas PASS en 37,10 s.
+Commit, aislamiento reforzado mediante namespaces y chroot, sintaxis y regresión
+consolidada PASS; cambios locales conservados. No se ejecutó el Broker/Bot real
+ni se realizaron emisiones de pruebas; producción y contenedores intactos.
+El propietario excluyó los dos workflows históricos fallidos sin jobs de esta
+aceptación y ordenó no reejecutarlos. No constituye CI PASS ni resolución de
+GOV-B02/B03. Pendiente verificación de publicación y operación tras el rollout.
