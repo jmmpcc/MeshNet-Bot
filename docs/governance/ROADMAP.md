@@ -50,3 +50,17 @@ No cerrar bloqueos por mera documentación. Tras GOV-01D, el propietario decide 
 Los PR #220 y #216 permanecen independientes.
 No se cierran bloqueos historicos de gobernanza
 mediante esta actuacion.
+
+## FARMA-03D-FIX03 — 2026-12-27
+
+Validacion local Compose completada: 3/3 PASS.
+
+| Bloque | Estado |
+|---|---|
+| FARMA-03D | PASS: validacion local |
+| FARMA-03E | Pendiente: revision y PR Draft |
+| FARMA-03F | Pendiente: fusion autorizada |
+| FARMA-04A | Pendiente: validacion GHCR |
+| FARMA-04B | Pendiente: actualizacion operativa |
+
+Los PR #220 y #216 permanecen independientes.

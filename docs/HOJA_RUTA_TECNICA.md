@@ -48,3 +48,14 @@ Fecha; fase; rama y commit real; requisito; alcance y archivos; compatibilidad; 
 - Siguiente bloque: FARMA-03C, revision del PR.
 - FARMA-04: despliegue y aceptacion operativa sujetos
   a autorizacion independiente.
+
+## FARMA-03D-FIX03 — 2026-12-27
+
+- Compose base: PASS.
+- Compose Raspberry Pi: PASS.
+- Compose todos los perfiles: PASS.
+- Regresion Python anterior: 149/149 PASS.
+- Configuracion operativa intacta.
+- Sin emisiones reales.
+- Siguiente bloque: FARMA-03E, revision y PR Draft.
+- Despliegue y aceptacion operativa pendientes.

@@ -84,3 +84,34 @@ huellas de la ejecucion de pruebas anterior.
 - `tests/test_farmacias_contact_catalog.py`: `23a4a9106e560562c1e2f2813b5aa74d3764f1162d7e318397383bbed7bdfe7a`
 - `tests/test_farmacias_broker_integration.py`: `b6a136cc7fd5be406c8c193d7ef0f780b88c11906911c3ccca28ab28c7dfc026`
 - `tests/test_farmacias_meshcore_resolution.py`: `19f078fdaf02586217bbae07ea87a870f0e699be135f42be679692f0ee4c41d6`
+
+## FARMA-03D-FIX03 — 2026-12-27
+
+Validacion reportada sobre el commit:
+`4d5776eff77fde75b0ab361aa4215ecb11577830`.
+
+Entorno: Docker Compose v5.1.4.
+
+| Control | Resultado |
+|---|---|
+| Compose base | PASS |
+| Compose Raspberry Pi | PASS |
+| Compose todos los perfiles | PASS |
+| Regresion Python anterior | 149/149 PASS |
+| Aislamiento de red | PASS |
+| Acceso al daemon Docker operativo | Bloqueado |
+| Acceso a dispositivos fisicos | Bloqueado |
+| Archivos de entorno | Sinteticos |
+| Credenciales operativas | No utilizadas |
+| Contenedores reiniciados | Ninguno |
+| Emisiones reales | Ninguna reportada |
+| Aceptacion operativa | NOT RUN |
+
+Las advertencias por variables vacias son esperadas
+en el entorno sintetico.
+
+La validacion Compose acredita la estructura de
+configuracion, no el funcionamiento en produccion.
+
+La publicacion y fusion quedan sujetas a revision
+de automatismos y autorizacion expresa.
