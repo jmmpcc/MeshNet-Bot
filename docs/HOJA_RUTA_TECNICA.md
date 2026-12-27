@@ -22,3 +22,12 @@ Fecha; fase; rama y commit real; requisito; alcance y archivos; compatibilidad; 
 - Validación documental PASS. Regresión Python y Compose NOT RUN, excepción expresa limitada a esta fusión documental. No acredita aceptación funcional ni despliegue.
 - GOV-01 documental completado; GOV-02 vigente. GOV-B01 resuelto. Los restantes bloqueos se mantienen salvo la evidencia de sincronización Git local de GOV-B10; producción no verificada.
 - GOV-02A registra este cierre sin cambios de runtime. Siguiente bloque propuesto: CI-01A, diagnóstico de ControlPanel, sujeto a autorización del propietario conforme al ROADMAP. Reversión: revertir únicamente el cambio documental autorizado.
+
+## 2026-12-27 — MC-ADVERT-01/03 (desarrollo y revisión agrupados)
+
+- Base GitHub: `3557d006d3396c1c3a41bf2ac2e4f15df5444e6b`. Rama independiente `feature/meshcore-advert-telegram`; PR #216 y #220 permanecen independientes.
+- Requisito: anunciar manualmente desde Telegram el Companion MeshCore conectado al Broker, en Zero Hop o Flood. No recuperar los cambios experimentales de Farmacias.
+- Alcance: `source/Meshtastic_Broker.py`, `source/Telegram_Bot_Broker.py`, `tests/test_meshcore_advert.py` y documentación de conexión y continuidad. Controlador independiente dentro del Broker para mantener la detección de imágenes existente; sin cambios de workflows, Compose, dependencias ni configuración.
+- Seguridad: administrador en chat privado; confirmación de un solo uso; control loopback, límites, gestión conservadora de incertidumbre y cero reintentos. Respeta la política de ubicación del Companion.
+- Evidencia local (Python 3.13.3, Windows, copia exacta de GitHub): 20 pruebas nuevas PASS y 28 regresiones dirigidas PASS (una corrutina sintética dirigida sin loop real por el guard de sockets). Bloqueo de sockets y procesos, sin importar Broker/Bot reales. SDK, radio, Compose, imágenes, regresión integral en Raspberry y despliegue: NOT RUN.
+- Siguiente bloque: revisión del Draft y validación en worktree Linux aislado; fusión, publicación y sincronización solo tras aceptación. Reversión: descartar la rama o revertir el commit; conservar imágenes y datos operativos.

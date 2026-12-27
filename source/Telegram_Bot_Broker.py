@@ -6665,7 +6665,8 @@ async def set_bot_menu(app: Application) -> None:
 
     await app.bot.set_my_commands(default_cmds, scope=BotCommandScopeDefault())
 
-    admin_cmds = default_cmds + [BotCommand("estadistica", "Uso del bot (solo admin)")]
+    admin_cmds = default_cmds + [BotCommand("estadistica", "Uso del bot (solo admin)"),
+                                 BotCommand("mc_advert", "Anuncio MeshCore local o Flood (admin)")]
     for admin_id in ADMIN_IDS:
         try:
             await app.bot.set_my_commands(admin_cmds, scope=BotCommandScopeChat(chat_id=admin_id))
@@ -6965,6 +6966,7 @@ async def ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• <code>/dm_mc</code> — Alias corto de <code>/enviar_mc_dm</code>.\n"
         "• <code>/mc_contactos [max]</code> — Lista contactos MeshCore en formato numerado, muestra botones <b>DM</b> y guarda los números para usarlos con <code>/dm_mc N texto</code>.\n"
         "• <code>/mc_canales [max]</code> — Lista canales MeshCore disponibles desde el perfil embebido o <code>MESHCORE_CHANNEL_MAP</code>.\n"
+        "• <code>/mc_advert [local|flood|estado]</code> — Anuncio MeshCore manual, con confirmación (solo admin en chat privado).\n"
         "Ej.: <code>/enviar_mc canal 1 Aviso por MeshCore</code>\n"
         "Ej.: <code>/enviar_mc aprs EB2ABC-7: Aviso solo APRS</code>\n"
         "Ej.: <code>/enviar_mc ambos ch2 aprs broadcast Aviso doble</code>\n"
@@ -9622,6 +9624,107 @@ async def mc_contactos_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         parse_mode="HTML",
         disable_web_page_preview=True,
     )
+
+def _mc_advert_allowed(update):
+    user, chat = update.effective_user, update.effective_chat
+    return bool(user and chat and chat.type == "private" and is_admin(user.id))
+
+
+def _mc_advert_prompt(context, mode):
+    """Crea una confirmación de un solo uso, válida durante 60 segundos."""
+    import secrets
+
+    nonce = secrets.token_hex(8)
+    context.user_data["mc_advert_pending"] = (nonce, mode, time.monotonic() + 60)
+    if mode == "select":
+        title = "Anunciar nodo MeshCore. Selecciona el tipo de anuncio:"
+        buttons = [
+            [InlineKeyboardButton("Zero Hop (local)", callback_data=f"mc_advert:{nonce}:local")],
+            [InlineKeyboardButton("Flood (propagado)", callback_data=f"mc_advert:{nonce}:flood")],
+        ]
+    else:
+        label = "Flood (propagado)" if mode == "flood" else "Zero Hop (local)"
+        title = (f"Confirmar anuncio {label} desde el nodo del Broker. "
+                 "Se realizará una transmisión RF con la política de ubicación del dispositivo.")
+        buttons = [[InlineKeyboardButton("Confirmar envío", callback_data=f"mc_advert:{nonce}:send")]]
+    buttons.append([InlineKeyboardButton("Cancelar", callback_data=f"mc_advert:{nonce}:cancel")])
+    return title, InlineKeyboardMarkup(buttons)
+
+
+def _mc_advert_result(result, mode):
+    if result.get("ok"):
+        if mode == "status":
+            return (
+                f"Último anuncio: {result.get('last_mode') or 'ninguno'}; "
+                f"resultado: {result.get('last_result') or 'sin solicitudes'}.\n"
+                f"Espera local: {result.get('local_retry_after', 0)} s; "
+                f"Flood: {result.get('flood_retry_after', 0)} s."
+            )
+        if result.get("accepted") is True:
+            return "Anuncio aceptado por el dispositivo. Recepción remota no confirmada."
+    error = result.get("error")
+    if error == "advert_cooldown":
+        return f"Anuncio limitado: espera {result.get('retry_after', 0)} segundos."
+    errors = {
+        "advert_busy": "Ya hay un anuncio en curso.",
+        "meshcore_not_connected": "MeshCore no está conectado.",
+        "meshcore_disabled": "MeshCore no está disponible.",
+        "advert_unavailable": "Anuncios no disponibles en este dispositivo.",
+        "advert_local_only": "El control de anuncios requiere conexión local al Broker.",
+        "advert_rejected": "El dispositivo no confirmó la aceptación del anuncio.",
+        "advert_unknown": "Resultado incierto. No se realizará un reintento automático.",
+    }
+    return errors.get(error, "No se pudo confirmar el resultado. No se repetirá automáticamente.")
+
+
+async def mc_advert_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _mc_advert_allowed(update):
+        await update.effective_message.reply_text("Comando reservado a administradores en chat privado.")
+        return
+    args = list(context.args or [])
+    mode = str(args[0]).lower() if len(args) == 1 else "select" if not args else ""
+    context.user_data.pop("mc_advert_pending", None)
+    if mode in ("select", "local", "flood"):
+        title, keyboard = _mc_advert_prompt(context, mode)
+        await update.effective_message.reply_text(title, reply_markup=keyboard)
+    elif mode == "estado":
+        result = await asyncio.to_thread(_broker_ctrl, "MESHCORE_ADVERT", {"mode": "status"}, 9.0)
+        await update.effective_message.reply_text(_mc_advert_result(result, "status"))
+    else:
+        await update.effective_message.reply_text(
+            "/mc_advert | /mc_advert local | /mc_advert flood | /mc_advert estado | /mc_advert ayuda. "
+            "Los anuncios requieren confirmación y no se programan automáticamente."
+        )
+
+
+async def mc_advert_cb(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    q = update.callback_query
+    if not _mc_advert_allowed(update):
+        await q.answer("No autorizado", show_alert=True)
+        return
+    parts = str(q.data or "").split(":")
+    pending = context.user_data.get("mc_advert_pending")
+    if (len(parts) != 3 or not pending or len(pending) != 3
+            or pending[0] != parts[1] or time.monotonic() >= pending[2]):
+        await q.answer("Solicitud caducada. Ejecuta /mc_advert.", show_alert=True)
+        return
+    _, mode, _ = pending
+    action = parts[2]
+    if action not in (("local", "flood", "cancel") if mode == "select" else ("send", "cancel")):
+        await q.answer("Opción no válida", show_alert=True)
+        return
+    # Consumir antes del primer await: evita un doble envío por callbacks repetidos.
+    context.user_data.pop("mc_advert_pending", None)
+    await q.answer()
+    if action == "cancel":
+        await q.edit_message_text("Anuncio cancelado.")
+    elif mode == "select":
+        title, keyboard = _mc_advert_prompt(context, action)
+        await q.edit_message_text(title, reply_markup=keyboard)
+    else:
+        result = await asyncio.to_thread(_broker_ctrl, "MESHCORE_ADVERT", {"mode": mode}, 9.0)
+        await q.edit_message_text(_mc_advert_result(result, mode))
+
 
 async def mc_canales_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
@@ -18286,6 +18389,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler(["enviar_mc_dm", "dm_mc"], enviar_mc_dm_cmd))
     app.add_handler(CommandHandler("mc_contactos", mc_contactos_cmd))
     app.add_handler(CommandHandler("mc_canales", mc_canales_cmd))
+    app.add_handler(CommandHandler("mc_advert", mc_advert_cmd))
     app.add_handler(CommandHandler("mail", mail_cmd))
     app.add_handler(CommandHandler("mail_contactos", mail_contactos_cmd))
     app.add_handler(CommandHandler("mail_add", mail_add_cmd))
@@ -18373,6 +18477,7 @@ def build_application() -> Application:
   
     # Menú (callback) y ForceReply del menú
     app.add_handler(CallbackQueryHandler(mc_dm_contact_cb, pattern=r"^mc_dm:"))
+    app.add_handler(CallbackQueryHandler(mc_advert_cb, pattern=r"^mc_advert:"))
     app.add_handler(CallbackQueryHandler(on_cb))
     app.add_handler(MessageHandler(filters.REPLY & ~filters.COMMAND, on_forcereply_text))
     app.add_handler(MessageHandler(filters.Regex(r"^/vecinos\d+$"), vecinosX_cmd))
