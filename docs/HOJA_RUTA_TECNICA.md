@@ -31,3 +31,10 @@ Fecha; fase; rama y commit real; requisito; alcance y archivos; compatibilidad; 
 - Seguridad: administrador en chat privado; confirmación de un solo uso; control loopback, límites, gestión conservadora de incertidumbre y cero reintentos. Respeta la política de ubicación del Companion.
 - Evidencia local (Python 3.13.3, Windows, copia exacta de GitHub): 20 pruebas nuevas PASS y 28 regresiones dirigidas PASS (una corrutina sintética dirigida sin loop real por el guard de sockets). Bloqueo de sockets y procesos, sin importar Broker/Bot reales. SDK, radio, Compose, imágenes, regresión integral en Raspberry y despliegue: NOT RUN.
 - Siguiente bloque: revisión del Draft y validación en worktree Linux aislado; fusión, publicación y sincronización solo tras aceptación. Reversión: descartar la rama o revertir el commit; conservar imágenes y datos operativos.
+
+## 2026-12-27 — MC-ADVERT-04: validación Linux
+
+- PR #228, commit de código validado: `265bd3994bd1fb8886661c3bb4f9d1e28772108e`.
+- Raspberry, evidencia aportada por el propietario: 48/48 pruebas PASS (37,10 s), validación sintáctica, integridad Git y aislamiento reforzado PASS. Sin dispositivos, configuración productiva, servicios, Docker host ni red externa accesibles durante las pruebas. No se efectuaron emisiones.
+- El propietario excluye las incidencias de los workflows históricos APRS y ControlPanel del gate de este PR y ordena no ejecutarlos; no se declara CI PASS ni se cierran GOV-B02/B03.
+- Pendiente MC-ADVERT-05: fusión, publicación de Broker/Bot, verificación de imágenes y recreación coordinada; aceptación productiva distinta de la simulación. Sin cambios de Compose ni dependencias. El workflow de publicación de main identifica Broker y Bot; usar la etiqueta SHA exacta de la revisión publicada para acreditar el despliegue. Una etiqueta semántica global requiere reconciliar los demás cambios desde v7.0.60, fuera del alcance de este cambio.

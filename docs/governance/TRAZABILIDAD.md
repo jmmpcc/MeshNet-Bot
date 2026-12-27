@@ -54,3 +54,13 @@ NOT RUN. Producción sin intervención. No se certifica recepción por RF;
 no se realiza ninguna emisión de prueba. Ver contrato en
 [MESHCORE_CONNECTION](../MESHCORE_CONNECTION.md). Los PR existentes y bloqueos
 de gobernanza no se cierran ni se mezclan.
+
+### MC-ADVERT-04 — evidencia Linux del propietario
+
+PR #228, código `265bd3994bd1fb8886661c3bb4f9d1e28772108e`: 48 pruebas PASS en 37,10 s.
+Commit, aislamiento reforzado mediante namespaces y chroot, sintaxis y regresión
+consolidada PASS; cambios locales conservados. No se ejecutó el Broker/Bot real
+ni se realizaron emisiones de pruebas; producción y contenedores intactos.
+El propietario excluyó los dos workflows históricos fallidos sin jobs de esta
+aceptación y ordenó no reejecutarlos. No constituye CI PASS ni resolución de
+GOV-B02/B03. Pendiente verificación de publicación y operación tras el rollout.

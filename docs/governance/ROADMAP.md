@@ -14,7 +14,7 @@ Corte: 2026-12-26. HEAD de cierre GOV-01: `e2005b0c77132728b06f555fb14592cbaa6a4
 | GOV-02 | Vigente | Aplicar reglas permanentes |
 | GOV-02A | Registro de cierre documental | Consolidación de evidencias; sin runtime |
 | CI-01A | Propuesto | Diagnóstico ControlPanel; pendiente de autorización del orden técnico |
-| MC-ADVERT-01/03 | Desarrollo y pruebas dirigidas completados en copia aislada; pendiente revisión del Draft | Validación Linux, revisión de seguridad y aceptación antes de merge / rollout |
+| MC-ADVERT-01/04 | Desarrollo y 48/48 pruebas aisladas en Raspberry PASS | MC-ADVERT-05: fusión, imágenes Broker/Bot y rollout coordinado; aceptación operativa pendiente |
 | PR #220 Farmacias | Draft pendiente | Revisar base actual y regresión aislada; difusión diaria sigue en main |
 | PR #216 TRACE/SNR | Draft aplazado | Preservar rama; no confundir SNR local con traza activa |
 | Issue #116 | Abierto en auditoría | Contrastar requisitos con Mobile API |
