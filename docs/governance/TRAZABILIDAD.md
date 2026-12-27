@@ -37,3 +37,50 @@ Base revalidada mediante API GitHub; árbol completo no truncado y referencias e
 | Producción / validación física | NOT RUN |
 
 La autorización posterior de fusión sustituye la restricción de no fusionar de la anotación histórica anterior únicamente para PR #226. GOV-01 documental completado, GOV-02 vigente. GOV-02A consolida este registro; no modifica código, servicios, configuración ni datos. CI-01A es el siguiente bloque propuesto, pendiente de decisión del propietario sobre el orden técnico.
+
+## FARMA-02K.3 — 2026-12-27
+
+Base Git: `3557d006d3396c1c3a41bf2ac2e4f15df5444e6b`.
+
+Entorno reportado: Raspberry Pi, Python 3.13.5.
+Worktree independiente de produccion.
+
+| Control | Resultado reportado |
+|---|---|
+| Regresion consolidada | 149/149 PASS |
+| Catalogo de contactos | 30/30 PASS |
+| Equivalencia de prefijos | PASS |
+| Identidades contradictorias | PASS |
+| Aislamiento reforzado | PASS |
+| Validacion sintactica | PASS |
+| Alcance autorizado | PASS |
+| Integridad diff | PASS |
+| Emisiones reales | Ninguna reportada |
+| Servicios operativos | No reiniciados |
+| Compose config | NOT RUN |
+| Suite completa del repositorio | NOT RUN |
+| Aceptacion fisica y operativa | NOT RUN |
+| Despliegue | NOT RUN |
+
+Pruebas mediante pytest, AST, fixtures y transportes
+simulados, con aislamiento mediante namespaces,
+chroot, repositorio de solo lectura y datos temporales.
+
+La evidencia procede de resultados de terminal
+aportados por el propietario.
+
+La resolucion por alias identifica un posible
+destinatario conocido, pero no autentica al emisor.
+
+### Huellas del codigo preparado para consolidacion
+
+Las siguientes huellas se calculan durante el cierre.
+No sustituyen una comparacion independiente con las
+huellas de la ejecucion de pruebas anterior.
+
+- `source/Meshtastic_Broker.py`: `43aced2e513f5494f076df43238ac6fd103b82d6232eb772fb8aa32b66cf76fc`
+- `source/farmacias_commands.py`: `c38aad0adebfa84e93027e1ce3ed9207c07e216a6987c5906049270c92fdbf99`
+- `tests/test_automatic_meshcore_tx_scope.py`: `3ff6eb25813d7a7f9d25438e7ab39ea34c23b969e40260ec6ca14d8c9e0b7069`
+- `tests/test_farmacias_contact_catalog.py`: `23a4a9106e560562c1e2f2813b5aa74d3764f1162d7e318397383bbed7bdfe7a`
+- `tests/test_farmacias_broker_integration.py`: `b6a136cc7fd5be406c8c193d7ef0f780b88c11906911c3ccca28ab28c7dfc026`
+- `tests/test_farmacias_meshcore_resolution.py`: `19f078fdaf02586217bbae07ea87a870f0e699be135f42be679692f0ee4c41d6`

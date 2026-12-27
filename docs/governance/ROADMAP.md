@@ -34,3 +34,19 @@ Corte: 2026-12-26. HEAD de cierre GOV-01: `e2005b0c77132728b06f555fb14592cbaa6a4
 | GOV-B10 | Git local sincronizado según evidencia aportada; producción no verificada | Inventario autorizado de solo lectura |
 
 No cerrar bloqueos por mera documentación. Tras GOV-01D, el propietario decide el orden de reparación CI y PR funcionales. No hay autorización implícita de merge o rollout.
+
+## Continuidad FARMA — 2026-12-27
+
+| Bloque | Estado | Dependencia |
+|---|---|---|
+| FARMA-01 | Auditoria completada | Incidencia identificada |
+| FARMA-02A-J | Desarrollo validado | Regresion inicial 144/144 |
+| FARMA-02K | Correcciones validadas | Regresion final 149/149 |
+| FARMA-03A | Documentacion preparada | Evidencias registradas |
+| FARMA-03B | Consolidacion local | Verificar commit real |
+| FARMA-03C | Pendiente | Revision PR y autorizacion |
+| FARMA-04 | Bloqueado | Aceptacion y despliegue autorizados |
+
+Los PR #220 y #216 permanecen independientes.
+No se cierran bloqueos historicos de gobernanza
+mediante esta actuacion.

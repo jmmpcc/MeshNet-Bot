@@ -1132,3 +1132,38 @@ FARMACIAS_APRS_AUTOMATIC=1
 
 Con los valores predeterminados no se abre ningún socket APRS ni se genera
 tráfico RF adicional.
+
+## Variantes de consulta MeshCore — FARMA-02K
+
+Ademas del comando original `farma`, se admiten
+`farmacia`, `farmacias` y `/farma`.
+
+Ejemplos:
+
+- `farma`
+- `farmacia`
+- `farmacias romareda`
+- `farma zaragoza delicias`
+- `/farma ayuda`
+
+Las menciones dirigidas al bot se reconocen cuando
+su identidad coincide con `MESHCORE_LOCAL_NAME`.
+
+El canal debe estar autorizado mediante la
+configuracion existente de Farmacias.
+
+Las respuestas mantienen el envio directo al
+destinatario resuelto por el Broker.
+
+Si el remitente no puede asociarse de forma
+inequivoca a un destinatario conocido, la consulta
+autorizada se consume sin enviar una respuesta.
+
+La asociacion mediante alias no autentica
+criptograficamente al remitente.
+
+No es necesario activar el listener externo para
+utilizar el procesamiento integrado en el Broker.
+
+La validacion operativa con nodos reales queda
+separada de las pruebas automatizadas.

@@ -1338,6 +1338,64 @@ class MeshCoreEmbeddedBridge:
             flush=True,
         )
 
+    def _meshcore_remember_contact_payload(self, payload) -> None:
+        """Incorpora contactos conservando las claves del SDK."""
+
+        def remember(item, index=None):
+
+            if not isinstance(item, dict):
+                return
+
+            item = dict(item)
+
+            declared = {
+                str(item[field]).strip().lower()
+                for field in ("public_key", "pubkey", "key")
+                if item.get(field)
+            }
+
+            # No admitir varias identidades declaradas.
+
+            if len(declared) > 1:
+                return
+
+            candidate = str(
+                index or ""
+            ).strip().lower()
+
+            # El indice representa una clave completa.
+
+            if re.fullmatch(r"[0-9a-f]{64}", candidate):
+
+                if declared and candidate not in declared:
+                    return
+
+                if not declared:
+                    item["public_key"] = candidate
+
+            self._meshcore_remember_contact(item)
+
+        if isinstance(payload, dict):
+
+            if all(
+                isinstance(value, dict)
+                for value in payload.values()
+            ):
+
+                for key, item in payload.items():
+
+                    remember(item, key)
+
+            else:
+
+                remember(payload)
+
+        elif isinstance(payload, (list, tuple)):
+
+            for item in payload:
+
+                remember(item)
+
     def _meshcore_remember_contact(self, contact: dict | None) -> None:
         if not isinstance(contact, dict):
             return
@@ -1423,6 +1481,160 @@ class MeshCoreEmbeddedBridge:
             return
         bucket = self._mc_observed_dm_prefixes_by_alias.setdefault(wanted, set())
         bucket.add(clean_prefix)
+
+    def _farmacias_contact_prefix(self, alias: str) -> str:
+        """Resuelve un destino conocido; no autentica al remitente."""
+
+        wanted = _meshcore_alias_key(alias)
+
+        if not wanted:
+            return ""
+
+        candidates = set()
+        identities = set()
+
+        def add_prefix(value):
+
+            prefix = str(value or "").strip().lower()
+
+            if not re.fullmatch(r"[0-9a-f]{6,64}", prefix):
+                return False
+
+            candidates.add(prefix)
+
+            return True
+
+        # Alias configurados.
+
+        for key, name in (self.contact_aliases or {}).items():
+
+            if _meshcore_alias_key(name) == wanted:
+
+                if not add_prefix(key):
+                    return ""
+
+        # Identidades observadas anteriormente.
+
+        observed = self._mc_observed_dm_prefixes_by_alias.get(
+            wanted, set()
+        )
+
+        for prefix in observed:
+
+            if not add_prefix(prefix):
+                return ""
+
+        # Catalogo de contactos.
+
+        contacts = list(
+            (self._mc_contacts_cache or {}).values()
+        )
+
+        for contact in contacts:
+
+            if not isinstance(contact, dict):
+                continue
+
+            name = (
+                contact.get("name")
+                or contact.get("adv_name")
+                or contact.get("alias")
+                or contact.get("label")
+                or ""
+            )
+
+            if _meshcore_alias_key(name) != wanted:
+                continue
+
+            public_key = str(
+                contact.get("public_key")
+                or contact.get("pubkey")
+                or contact.get("key")
+                or ""
+            ).strip().lower()
+
+            explicit = str(
+                contact.get("pubkey_prefix")
+                or contact.get("key_prefix")
+                or contact.get("prefix")
+                or ""
+            ).strip().lower()
+
+            if public_key:
+
+                if not re.fullmatch(
+                    r"[0-9a-f]{64}", public_key
+                ):
+                    return ""
+
+                identities.add(public_key)
+
+                if explicit and not public_key.startswith(explicit):
+                    return ""
+
+            if not add_prefix(explicit or public_key[:12]):
+                return ""
+
+        # Identidades ambiguas.
+
+        if len(identities) > 1:
+            return ""
+
+        if not candidates:
+            return ""
+
+        # Prefijos equivalentes solamente si existe
+        # una identidad completa que los confirme.
+
+        if len(candidates) > 1:
+
+            if len(identities) != 1:
+                return ""
+
+            identity = next(iter(identities))
+
+            if not all(
+                identity.startswith(prefix)
+                for prefix in candidates
+            ):
+                return ""
+
+            destination = max(candidates, key=len)
+
+        else:
+
+            destination = next(iter(candidates))
+
+        if identities:
+
+            identity = next(iter(identities))
+
+            if not identity.startswith(destination):
+                return ""
+
+        # Comprobar colisiones con otros contactos.
+
+        for contact in contacts:
+
+            if not isinstance(contact, dict):
+                continue
+
+            key = str(
+                contact.get("public_key")
+                or contact.get("pubkey")
+                or contact.get("key")
+                or ""
+            ).strip().lower()
+
+            if re.fullmatch(r"[0-9a-f]{64}", key):
+
+                if key.startswith(destination):
+                    identities.add(key)
+
+        if len(identities) > 1:
+            return ""
+
+        return destination
 
     def resolve_observed_dm_prefix(self, alias: str) -> str:
         """Devuelve un único prefix DM autoritativo para un alias, si existe.
@@ -2332,19 +2544,16 @@ class MeshCoreEmbeddedBridge:
             ensure_contacts = getattr(mc, "ensure_contacts", None)
             if callable(ensure_contacts):
                 await ensure_contacts(follow=True)
-                for _contact in (getattr(mc, "contacts", {}) or {}).values():
-                    self._meshcore_remember_contact(_contact)
+                self._meshcore_remember_contact_payload(
+                    getattr(mc, "contacts", {}) or {}
+                )
         except Exception as e:
             print(f"[meshcore-embedded] contacts preload WARN: {type(e).__name__}: {e}", flush=True)
 
         async def _on_contact_event(event):
             try:
                 payload = getattr(event, "payload", None)
-                if isinstance(payload, dict) and all(isinstance(v, dict) for v in payload.values()):
-                    for _contact in payload.values():
-                        self._meshcore_remember_contact(_contact)
-                elif isinstance(payload, dict):
-                    self._meshcore_remember_contact(payload)
+                self._meshcore_remember_contact_payload(payload)
             except Exception:
                 pass
 
@@ -2542,22 +2751,39 @@ class MeshCoreEmbeddedBridge:
                         FarmaciasCommandContext,
                         handle_farmacias_command,
                         is_allowed_origin,
-                        is_farmacias_command,
+                        normalize_farmacias_command,
+                        resolve_farmacias_meshcore_source,
                     )
-                    if is_farmacias_command(text_msg):
+                    _farma_text = normalize_farmacias_command(
+                        text_msg,
+                        os.getenv("MESHCORE_LOCAL_NAME", ""),
+                    )
+                    if _farma_text:
+                        _farma_source = resolve_farmacias_meshcore_source(
+                            data.get("pubkey_prefix") or "",
+                            (
+                                alias or str(data.get("from_name") or "")
+                            ) if kind == "chan" else "",
+                            self._farmacias_contact_prefix,
+                        )
                         _ctx_farma = FarmaciasCommandContext(
                             network="meshcore",
-                            source_id=pref,
-                            text=text_msg,
+                            source_id=_farma_source,
+                            text=_farma_text,
                             channel=chan_idx,
                             is_direct=(kind == "contact"),
                             packet_id=data.get("id") or data.get("message_id") or data.get("timestamp"),
                         )
                         if is_allowed_origin(_ctx_farma):
-                            if pref:
+                            if not _env_truthy(
+                                "FARMACIAS_COMMAND_ENABLED", "0"
+                            ):
+                                return
+
+                            if _farma_source:
                                 def _farma_meshcore_worker():
                                     def _enqueue_dm(_message: str) -> None:
-                                        self.enqueue_send_contact(pref, str(_message))
+                                        self.enqueue_send_contact(_farma_source, str(_message))
                                     handle_farmacias_command(_ctx_farma, _enqueue_dm)
 
                                 threading.Thread(
@@ -2569,9 +2795,10 @@ class MeshCoreEmbeddedBridge:
                                 return
                             print(
                                 "[farmacias] meshcore WARN: comando de canal sin pubkey_prefix resoluble; "
-                                "se deja pasar al listener externo",
+                                "consulta consumida sin envio",
                                 flush=True,
                             )
+                            return
                 except Exception as _e_farma:
                     print(f"[farmacias] meshcore WARN: {type(_e_farma).__name__}: {_e_farma}", flush=True)
 

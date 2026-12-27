@@ -19,3 +19,26 @@ No ejecutar pruebas hasta demostrar aislamiento de producción: directorios temp
 Comandos candidatos a verificar en el commit real: `python3 -m pytest`, `python3 -m unittest`, `python3 -m compileall`, `docker compose config --quiet`. No ejecutarlos indiscriminadamente; revisar primero imports, fixtures, plugins y efectos laterales. El workflow histórico de importación ControlPanel contiene operaciones de escritura y no es una prueba segura ordinaria.
 
 Registrar entorno, versiones, HEAD, comando, aislamiento, casos y resultado PASS/FAIL/SKIP/BLOCKED/NOT RUN. Separar compilación, simulación, integración, instalación, validación física y producción. Una simulación no sustituye un gate físico obligatorio. Rollout y rollback en Pi requieren autorización separada.
+
+## Regresion especifica FARMA-02K
+
+La cobertura incluye:
+
+- Normalizacion de comandos y menciones.
+- Canal autorizado y mensajes directos.
+- Contactos conocidos y desconocidos.
+- Recuperacion de claves desde indices SDK.
+- Alias ambiguos y colisiones.
+- Prefijos equivalentes con identidad completa.
+- Rechazo de claves contradictorias.
+- Limites, duplicados y respuestas fragmentadas.
+- Regresiones MeshCore, Emergencias, Zaragoza,
+  Enviar, BBS y scope automatico de transmision.
+
+Resultado reportado: 149/149 PASS.
+
+No acredita autenticacion criptografica mediante
+alias, ni funcionamiento fisico del nodo nuevo.
+
+La prohibicion de emisiones reales durante pruebas
+se mantiene para todos los transportes.

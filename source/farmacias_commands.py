@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import threading
 import time
 import unicodedata
@@ -167,6 +168,91 @@ class FarmaciasServiceClient:
 
 _LIMITER = SlidingWindowRateLimiter()
 _CLIENT = FarmaciasServiceClient()
+
+
+def normalize_farmacias_command(
+    text: str,
+    local_name: str = "",
+) -> str:
+    """Normaliza variantes conservando el contrato de la API."""
+
+    value = _normalized_command(text)
+
+    if not value:
+        return ""
+
+    # Menciones dirigidas exclusivamente al bot local.
+    if value.startswith("@"):
+
+        if not value.startswith("@["):
+            return ""
+
+        target, separator, body = value[2:].partition("]")
+
+        if not separator or not body.startswith(" "):
+            return ""
+
+        target = _normalized_command(target).casefold()
+        own_name = _normalized_command(local_name).casefold()
+
+        if not own_name or target != own_name:
+            return ""
+
+        value = _normalized_command(body)
+
+    # Barra inicial opcional.
+    if value.startswith("/"):
+        value = value[1:]
+
+    if not value:
+        return ""
+
+    # Separar el comando de sus argumentos.
+    verb, _, arguments = value.partition(" ")
+    verb_key = verb.casefold()
+
+    if verb_key not in {
+        "farma",
+        "farmacia",
+        "farmacias",
+    }:
+        return ""
+
+    # Preservar el comando original cuando ya es valido.
+    canonical = verb if verb_key == "farma" else "farma"
+
+    return f"{canonical} {arguments}".strip()
+
+
+def resolve_farmacias_meshcore_source(
+    event_prefix: str,
+    alias: str,
+    observed_resolver: Callable[[str], str],
+) -> str:
+    """Prioriza el evento y conserva la resolucion por contacto.
+
+    La resolucion indirecta es una politica de compatibilidad,
+    no una autenticacion criptografica del remitente.
+    """
+    explicit = str(event_prefix or "").strip().lower()
+
+    if explicit:
+        if re.fullmatch(r"[0-9a-f]{6,64}", explicit):
+            return explicit
+
+        return ""
+
+    if not str(alias or "").strip():
+        return ""
+
+    resolved = str(
+        observed_resolver(alias) or ""
+    ).strip().lower()
+
+    if re.fullmatch(r"[0-9a-f]{6,64}", resolved):
+        return resolved
+
+    return ""
 
 
 def is_farmacias_command(text: str) -> bool:

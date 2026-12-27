@@ -191,7 +191,42 @@ class AutomaticApplicationScopeTests(unittest.TestCase):
         self.assertIn(
             "emergencias_guardia_scoped.py check --notify-changes", emergency
         )
-        self.assertIn("farmacias_guardia_scoped.py\",\"send\",\"--force", manifest)
+        import json
+
+        manifest_data = json.loads(manifest)
+
+        publish_actions = [
+            action
+            for action in manifest_data["actions"]
+            if action.get("id") == "publish"
+        ]
+
+        self.assertEqual(len(publish_actions), 1)
+
+        publish = publish_actions[0]
+
+        self.assertTrue(publish.get("mutating"))
+        self.assertTrue(publish.get("confirm"))
+
+        for field in ("argv", "docker_argv"):
+
+            with self.subTest(transport=field):
+
+                args = publish[field]
+
+                self.assertIsInstance(args, list)
+                self.assertGreaterEqual(len(args), 3)
+
+                self.assertTrue(
+                    args[-3].endswith(
+                        "/farmacias_guardia_scoped.py"
+                    )
+                )
+
+                self.assertEqual(
+                    args[-2:],
+                    ["send", "--force"],
+                )
 
 
 if __name__ == "__main__":
